@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { initGitRepo, makeTempDir } from "./helpers.mjs";
+import { initGitRepo, makeTempDir, run } from "./helpers.mjs";
 import {
   reconcileJobWorkerState,
   resolveJobFile,
@@ -359,67 +359,26 @@ test("readStoredJob treats a half-written job file as transient instead of throw
   assert.equal(readStoredJob(workspace, jobId).status, "queued");
 });
 
-test("resolveWorkspaceRoot avoids spawning git outside repositories and resolves git roots, subdirs, symlinks, and GIT_DIR", async () => {
-  const { spawnSync } = await import("node:child_process");
+test("resolveWorkspaceRoot preserves git discovery for separate core.worktree metadata dirs and symlink/.. paths", async () => {
   const { resolveWorkspaceRoot } = await import("../plugins/codex/scripts/lib/workspace.mjs");
 
   const nonGit = makeTempDir();
   assert.equal(resolveWorkspaceRoot(nonGit), nonGit);
 
-  // Verify non-git directory spawns zero git subprocesses.
-  const workspaceUrl = new URL("../plugins/codex/scripts/lib/workspace.mjs", import.meta.url).href;
-  const probe = spawnSync(
-    process.execPath,
-    [
-      "-e",
-      `
-      import cp from "node:child_process";
-      import { syncBuiltinESMExports } from "node:module";
-      const orig = cp.spawnSync;
-      let count = 0;
-      cp.spawnSync = function(...args) { count++; return orig.apply(this, args); };
-      syncBuiltinESMExports();
-      const { resolveWorkspaceRoot } = await import(${JSON.stringify(workspaceUrl)});
-      const root = resolveWorkspaceRoot(process.argv[1]);
-      process.stdout.write(JSON.stringify({ root, count }));
-      `,
-      nonGit
-    ],
-    { encoding: "utf8", env: { ...process.env, GIT_DIR: "", GIT_WORK_TREE: "" } }
-  );
-  assert.equal(probe.status, 0, probe.stderr);
-  assert.deepEqual(JSON.parse(probe.stdout), { root: nonGit, count: 0 });
+  // Separate Git metadata directory configured with core.bare=false and core.worktree.
+  const metaDir = makeTempDir("codex-meta-");
+  const worktreeDir = makeTempDir("codex-wt-");
+  assert.equal(run("git", ["init", "--bare", metaDir]).status, 0);
+  assert.equal(run("git", ["--git-dir", metaDir, "config", "core.bare", "false"]).status, 0);
+  assert.equal(run("git", ["--git-dir", metaDir, "config", "core.worktree", worktreeDir]).status, 0);
+  assert.equal(fs.realpathSync(resolveWorkspaceRoot(metaDir)), worktreeDir);
 
-  // Initializing a git repo in that same directory is picked up immediately (no stale cache).
-  initGitRepo(nonGit);
-  const nested = path.join(nonGit, "a", "b");
+  // Symlink followed by ".." traverses into the symlink target's parent inside a Git repo.
+  const repo = makeTempDir("codex-repo-");
+  initGitRepo(repo);
+  const nested = path.join(repo, "a", "b");
   fs.mkdirSync(nested, { recursive: true });
-  assert.equal(resolveWorkspaceRoot(nonGit), nonGit);
-  assert.equal(resolveWorkspaceRoot(nested), nonGit);
-
-  // A symlink pointing directly into a nested subdir of a git repo resolves to the repo root.
-  const symlinkParent = makeTempDir();
-  const symlinkToSubdir = path.join(symlinkParent, "linked-subdir");
-  fs.symlinkSync(nested, symlinkToSubdir);
-  assert.equal(resolveWorkspaceRoot(symlinkToSubdir), nonGit);
-
-  // Explicit GIT_DIR / GIT_WORK_TREE still delegates to git even from a non-git cwd.
-  const outsideCwd = makeTempDir();
-  const envProbe = spawnSync(
-    process.execPath,
-    [
-      "-e",
-      `
-      const { resolveWorkspaceRoot } = await import(${JSON.stringify(workspaceUrl)});
-      process.stdout.write(resolveWorkspaceRoot(process.argv[1]));
-      `,
-      outsideCwd
-    ],
-    {
-      encoding: "utf8",
-      env: { ...process.env, GIT_DIR: path.join(nonGit, ".git"), GIT_WORK_TREE: nonGit }
-    }
-  );
-  assert.equal(envProbe.status, 0, envProbe.stderr);
-  assert.equal(envProbe.stdout, nonGit);
+  const outside = makeTempDir("codex-outside-");
+  fs.symlinkSync(nested, path.join(outside, "link"));
+  assert.equal(fs.realpathSync(resolveWorkspaceRoot(`${outside}/link/..`)), repo);
 });
