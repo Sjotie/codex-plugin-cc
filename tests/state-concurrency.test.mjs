@@ -6,11 +6,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { makeTempDir } from "./helpers.mjs";
+import { initGitRepo, makeTempDir } from "./helpers.mjs";
 import {
   listJobs,
   loadState,
   resolveJobFile,
+  resolveJobsDir,
   resolveJobLogFile,
   resolveStateDir,
   resolveStateFile,
@@ -123,6 +124,103 @@ test("50 concurrent upsertJob writers lose no job", async () => {
     }
   } finally {
     fs.unlinkSync(scriptFile);
+  }
+});
+
+test("50 concurrent upsertJob writers inside a Git repository lose no job", async () => {
+  const workspace = makeTempDir();
+  initGitRepo(workspace);
+  const count = 50;
+  const script = `
+    import { upsertJob, resolveJobLogFile, writeJobFile } from "${STATE_MJS_PATH}";
+    const [workspace, jobId] = process.argv.slice(2);
+    writeJobFile(workspace, jobId, { id: jobId, status: "running" });
+    upsertJob(workspace, { id: jobId, status: "running", logFile: resolveJobLogFile(workspace, jobId) });
+  `;
+  const scriptFile = path.join(os.tmpdir(), `concurrent-50-git-${Date.now()}-${process.pid}.mjs`);
+  fs.writeFileSync(scriptFile, script, "utf8");
+  try {
+    await Promise.all(
+      Array.from({ length: count }, (_, i) => spawnAsync(process.execPath, [scriptFile, workspace, `job-${i}`]))
+    );
+    const ids = listJobs(workspace).map((j) => j.id).sort();
+    assert.equal(ids.length, count, `Expected ${count} jobs, got ${ids.length}`);
+    const jobsDir = resolveJobsDir(workspace);
+    for (let i = 0; i < count; i++) {
+      assert.equal(fs.existsSync(path.join(jobsDir, `job-${i}.json`)), true, `job-${i}.json missing`);
+    }
+  } finally {
+    fs.unlinkSync(scriptFile);
+  }
+});
+
+test("state lock critical sections spawn no git subprocesses inside a Git repository", async () => {
+  const workspace = makeTempDir();
+  initGitRepo(workspace);
+  const probeScript = path.join(os.tmpdir(), `lock-spawns-probe-${Date.now()}-${process.pid}.mjs`);
+  fs.writeFileSync(
+    probeScript,
+    `
+    import cp from "node:child_process";
+    import { syncBuiltinESMExports } from "node:module";
+    import { DatabaseSync } from "node:sqlite";
+
+    const origSpawnSync = cp.spawnSync;
+    let inTx = false;
+    const inTxSpawns = [];
+    cp.spawnSync = function(cmd, args, opts) {
+      if (inTx) inTxSpawns.push({ cmd, args: Array.isArray(args) ? args.join(" ") : "" });
+      return origSpawnSync.call(this, cmd, args, opts);
+    };
+    syncBuiltinESMExports();
+
+    const origExec = DatabaseSync.prototype.exec;
+    let txCount = 0;
+    DatabaseSync.prototype.exec = function(sql, ...args) {
+      const s = String(sql).trim().toUpperCase();
+      if (s === "COMMIT" || s === "ROLLBACK") inTx = false;
+      const out = origExec.call(this, sql, ...args);
+      if (s.startsWith("BEGIN")) {
+        inTx = true;
+        txCount++;
+      }
+      return out;
+    };
+
+    const state = await import(${JSON.stringify(pathToFileURL(STATE_MJS_PATH).href)});
+    const ws = process.argv[2];
+    // Warm up fixture admission before measuring steady-state lock operations.
+    state.upsertJob(ws, { id: "seed", status: "completed" });
+    inTxSpawns.length = 0;
+    txCount = 0;
+
+    state.upsertJob(ws, { id: "job-upsert", status: "running" });
+    state.updateJobRecord(ws, "job-update", () => ({ id: "job-update", status: "running", pid: 2_147_483_647 }));
+    // Trigger prune (>50 jobs) under the lock.
+    const bulk = Array.from({ length: 55 }, (_, i) => ({
+      id: \`bulk-\${i}\`,
+      status: "completed",
+      updatedAt: new Date(Date.UTC(2026, 0, 1, 0, i, 0)).toISOString(),
+      createdAt: new Date(Date.UTC(2026, 0, 1, 0, i, 0)).toISOString()
+    }));
+    state.__saveStateForTest(ws, { version: 1, config: { stopReviewGate: false }, jobs: bulk });
+    // Trigger reconcileUnderLock on a dead worker.
+    state.upsertJob(ws, { id: "dead-worker", status: "running", pid: 2_147_483_647 });
+    const jobs = state.listJobs(ws);
+    const dead = jobs.find((j) => j.id === "dead-worker");
+
+    process.stdout.write(JSON.stringify({ inTxSpawns, txCount, deadStatus: dead?.status ?? null }));
+    `,
+    "utf8"
+  );
+  try {
+    const out = await spawnAsync(process.execPath, [probeScript, workspace], { env: process.env });
+    const parsed = JSON.parse(out);
+    assert.ok(parsed.txCount >= 5, `Expected at least 5 lock transactions, got: ${out}`);
+    assert.equal(parsed.deadStatus, "failed", `Expected dead-worker to reconcile to failed, got: ${out}`);
+    assert.deepEqual(parsed.inTxSpawns, [], `Expected 0 spawns while holding state lock, got: ${out}`);
+  } finally {
+    fs.unlinkSync(probeScript);
   }
 });
 

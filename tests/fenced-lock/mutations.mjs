@@ -279,8 +279,8 @@ export const MUTATIONS = [
     id: "listJobs-mtime-gate",
     rule: "v2.11 R6: a file time does not tell whether the index holds a job file",
     file: STATE,
-    from: "  if (workerGone(job)) {\n    return true;\n  }\n  const effective = readEffective(cwd, job);",
-    to: "  if (workerGone(job)) {\n    return true;\n  }\n  if (fs.statSync(resolveJobFile(cwd, job.id)).mtimeMs < fs.statSync(resolveStateFile(cwd)).mtimeMs) return false;\n  const effective = readEffective(cwd, job);",
+    from: "  if (workerGone(job)) {\n    return true;\n  }\n  const effective = readEffective(stateDir, job);",
+    to: "  if (workerGone(job)) {\n    return true;\n  }\n  if (fs.statSync(jobFileAt(stateDir, job.id)).mtimeMs < fs.statSync(stateFileAt(stateDir)).mtimeMs) return false;\n  const effective = readEffective(stateDir, job);",
     tests: [[ART, "R6"]]
   },
   {

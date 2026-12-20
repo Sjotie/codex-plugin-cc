@@ -85,13 +85,16 @@ export function unprovenRunningVersionNotice(execPath = process.env.CLAUDE_CODE_
     `codex-plugin-cc source repository (not the installed plugin): uv run python tests/fenced-lock/macos-d-pty-probe.py --expect-version ${version} --prepare-candidate.`;
 }
 
-export function resolveAdmissionStateDir(cwd) {
-  const workspaceRoot = resolveWorkspaceRoot(cwd);
+export function resolveAdmissionStateDirForWorkspace(workspaceRoot) {
   let canonical = workspaceRoot;
   try { canonical = fs.realpathSync.native(workspaceRoot); } catch { /* same fallback as state resolution */ }
   const slug = (path.basename(workspaceRoot) || "workspace").replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "workspace";
   const stateRoot = process.env.CLAUDE_PLUGIN_DATA ? path.join(process.env.CLAUDE_PLUGIN_DATA, "state") : path.join(os.tmpdir(), "codex-companion");
   return path.join(stateRoot, `${slug}-${hash(canonical).slice(0, 16)}`);
+}
+
+export function resolveAdmissionStateDir(cwd) {
+  return resolveAdmissionStateDirForWorkspace(resolveWorkspaceRoot(cwd));
 }
 
 function providerRoot(create = false) {

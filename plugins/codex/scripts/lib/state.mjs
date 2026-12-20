@@ -9,7 +9,7 @@ import { acquireWithSealWait, startCommandSealWaitMs } from "./seal-wait.mjs";
 import { isTerminalJobStatus, isWaitingJobStatus } from "./job-status.mjs";
 import { isProcessAlive } from "./process.mjs";
 import { resolveWorkspaceRoot } from "./workspace.mjs";
-import { STATE_LOCK_ADMISSION_ENV, resolveAdmissionStateDir, readSessionLocator, createSessionLocator, sessionChecks, validStartInput, envelopeFor, consumerSessionOptions, bindTranscriptPath } from "./session-admission.mjs";
+import { STATE_LOCK_ADMISSION_ENV, resolveAdmissionStateDir, resolveAdmissionStateDirForWorkspace, readSessionLocator, createSessionLocator, sessionChecks, validStartInput, envelopeFor, consumerSessionOptions, bindTranscriptPath } from "./session-admission.mjs";
 export { STATE_LOCK_ADMISSION_ENV } from "./session-admission.mjs";
 
 const STATE_VERSION = 1;
@@ -43,20 +43,41 @@ function defaultState() {
   };
 }
 
+function stateFileAt(stateDir) {
+  return path.join(stateDir, STATE_FILE_NAME);
+}
+
+function jobsDirAt(stateDir) {
+  return path.join(stateDir, JOBS_DIR_NAME);
+}
+
+function jobFileAt(stateDir, jobId) {
+  return path.join(jobsDirAt(stateDir), `${jobId}.json`);
+}
+
+function ensureStateDirAt(stateDir) {
+  fs.mkdirSync(jobsDirAt(stateDir), { recursive: true });
+}
+
+function resolveWorkspaceState(cwd) {
+  const workspaceRoot = resolveWorkspaceRoot(cwd);
+  return { workspaceRoot, stateDir: resolveAdmissionStateDirForWorkspace(workspaceRoot) };
+}
+
 export function resolveStateDir(cwd) {
   return resolveAdmissionStateDir(cwd);
 }
 
 export function resolveStateFile(cwd) {
-  return path.join(resolveStateDir(cwd), STATE_FILE_NAME);
+  return stateFileAt(resolveStateDir(cwd));
 }
 
 export function resolveJobsDir(cwd) {
-  return path.join(resolveStateDir(cwd), JOBS_DIR_NAME);
+  return jobsDirAt(resolveStateDir(cwd));
 }
 
 export function ensureStateDir(cwd) {
-  fs.mkdirSync(resolveJobsDir(cwd), { recursive: true });
+  ensureStateDirAt(resolveStateDir(cwd));
 }
 
 // ---------------------------------------------------------------------------
@@ -98,7 +119,8 @@ export function resolveLockPath(cwd) {
 }
 
 export function openStateLock(cwd) {
-  return openConsumerLock(cwd, resolveLockPath(cwd), resolveWorkspaceRoot(cwd));
+  const { workspaceRoot, stateDir } = resolveWorkspaceState(cwd);
+  return openConsumerLock(cwd, path.join(stateDir, LOCK_NAME), workspaceRoot);
 }
 
 // For state-lock --all: a state directory found on disk, without a workspace.
@@ -153,8 +175,9 @@ export function beginSessionStateLockStart() {
 export function completeSessionStateLockStart(cwd, sessionId, input = {}, started = null) {
   if (process.platform !== "darwin") return null;
   validStartInput({ ...input, cwd, session_id: sessionId });
+  const stateDir = resolveStateDir(cwd);
   let locator = started?.locator ?? readSessionLocator(sessionId);
-  if (!locator) locator = createSessionLocator(sessionId, resolveLockPath(cwd), input.transcript_path, cwd);
+  if (!locator) locator = createSessionLocator(sessionId, path.join(stateDir, LOCK_NAME), input.transcript_path, cwd);
   let attemptId = started?.attemptId;
   if (!attemptId) {
     const begun = hookLock(locator).beginSessionAttempt({ sessionId, bindingEpoch: locator.bindingEpoch, deadlineMs: 1000 });
@@ -163,7 +186,7 @@ export function completeSessionStateLockStart(cwd, sessionId, input = {}, starte
   }
   // Root/SID/transcript movement never rebinds an existing session. Its old
   // capability was already stopped on the original authority above.
-  if (locator.root !== fs.realpathSync(resolveStateDir(cwd)) || locator.cwd !== fs.realpathSync(cwd) ||
+  if (locator.root !== fs.realpathSync(stateDir) || locator.cwd !== fs.realpathSync(cwd) ||
     locator.transcriptPath !== bindTranscriptPath(input.transcript_path)) throw new StateLockUnavailable("SessionStart session root or transcript changed; state writes refused");
   let admission;
   if (input.source !== "compact") {
@@ -275,14 +298,17 @@ export function artifactReport(stateDir) {
 
 // lockOptions.deadlineMs: the final worker publication takes single attempts
 // and paces them itself (tracked-jobs.mjs); everything else keeps the default.
-function withStateLock(cwd, fn, lockOptions = {}) {
-  const lock = openStateLock(cwd);
+// Resolve workspaceRoot and stateDir once before acquiring the lock so the
+// critical section never spawns `git rev-parse` while holding the authority.
+function withStateLock(cwd, fn, lockOptions = {}, resolved = null) {
+  const { workspaceRoot, stateDir } = resolved ?? resolveWorkspaceState(cwd);
+  const lock = openConsumerLock(cwd, path.join(stateDir, LOCK_NAME), workspaceRoot);
   // #4648: a failure on an unsealed fence names the old plugin processes it waits
   // for (seal-wait.mjs); a caller-paced deadlineMs is left alone.
   const handle = acquireWithSealWait(lock, { deadlineMs: lockOptions.deadlineMs, companionScript: COMPANION_SCRIPT, cwd });
   try {
-    ensureStateDir(cwd);
-    return fn({ lock, handle });
+    ensureStateDirAt(stateDir);
+    return fn({ lock, handle, stateDir });
   } finally {
     lock.release(handle);
   }
@@ -298,8 +324,8 @@ export function awaitStateLockSeal(cwd, waitMs = startCommandSealWaitMs(globalTh
   lock.release(acquireWithSealWait(lock, { waitMs, companionScript: COMPANION_SCRIPT, cwd }));
 }
 
-export function loadState(cwd) {
-  const stateFile = resolveStateFile(cwd);
+function loadStateAt(stateDir) {
+  const stateFile = stateFileAt(stateDir);
   if (!fs.existsSync(stateFile)) {
     return defaultState();
   }
@@ -318,6 +344,10 @@ export function loadState(cwd) {
   } catch {
     return defaultState();
   }
+}
+
+export function loadState(cwd) {
+  return loadStateAt(resolveStateDir(cwd));
 }
 
 function byNewestFirst(left, right) {
@@ -410,10 +440,10 @@ function removeFileIfExists(filePath) {
 // JSON, and "unknown" otherwise. Unknown members are never pruned.
 const EFFECTIVE_FIELDS = ["status", "phase", "pid", "completedAt", "threadId", "turnId", "summary", "errorMessage", "failure"];
 
-function readEffective(cwd, job) {
+function readEffective(stateDir, job) {
   let raw;
   try {
-    raw = fs.readFileSync(resolveJobFile(cwd, job.id), "utf8");
+    raw = fs.readFileSync(jobFileAt(stateDir, job.id), "utf8");
   } catch (error) {
     return error?.code === "ENOENT" ? { source: "index" } : { source: "unknown" };
   }
@@ -466,15 +496,15 @@ function renameUnderLock(tempFile, target, ctx) {
  * under this lock. A crash in between leaves orphans, never an index entry
  * without its files.
  */
-function saveStateLocked(cwd, state, ctx) {
-  const current = loadState(cwd);
-  ensureStateDir(cwd);
+function saveStateLocked(stateDir, state, ctx) {
+  const current = loadStateAt(stateDir);
+  ensureStateDirAt(stateDir);
   let jobs = state.jobs ?? [];
   const protectedIds = new Set();
   if (jobs.length > MAX_JOBS) {
     // Only a commit that would prune needs the effective status (§6.5).
     jobs = jobs.map((job) => {
-      const effective = readEffective(cwd, job);
+      const effective = readEffective(stateDir, job);
       if (effective.source === "unknown") {
         protectedIds.add(job.id);
         return job;
@@ -492,7 +522,7 @@ function saveStateLocked(cwd, state, ctx) {
     jobs: nextJobs
   };
 
-  const stateFile = resolveStateFile(cwd);
+  const stateFile = stateFileAt(stateDir);
   const tempFile = `${stateFile}.tmp.${process.pid}`;
   fs.writeFileSync(tempFile, `${JSON.stringify(nextState, null, 2)}\n`, "utf8");
   renameUnderLock(tempFile, stateFile, ctx);
@@ -504,7 +534,7 @@ function saveStateLocked(cwd, state, ctx) {
       continue;
     }
     try {
-      removeJobFile(resolveJobFile(cwd, job.id));
+      removeJobFile(jobFileAt(stateDir, job.id));
       removeFileIfExists(job.logFile);
     } catch (error) {
       stderrf`state: committed; cleanup failed for job ${job.id} (${error?.code ?? error?.message})\n`;
@@ -517,7 +547,7 @@ function saveStateLocked(cwd, state, ctx) {
 // other writers added meanwhile, so saveState is internal (design §6.4).
 // Change the index with updateState, which reads it under the lock.
 function saveState(cwd, state) {
-  return withStateLock(cwd, (ctx) => saveStateLocked(cwd, state, ctx));
+  return withStateLock(cwd, (ctx) => saveStateLocked(ctx.stateDir, state, ctx));
 }
 
 // Tests only: write a full index (prune behaviour) under the lock.
@@ -525,9 +555,9 @@ export const __saveStateForTest = saveState;
 
 export function updateState(cwd, mutate) {
   return withStateLock(cwd, (ctx) => {
-    const state = loadState(cwd);
+    const state = loadStateAt(ctx.stateDir);
     mutate(state);
-    return saveStateLocked(cwd, state, ctx);
+    return saveStateLocked(ctx.stateDir, state, ctx);
   });
 }
 
@@ -560,7 +590,7 @@ export function upsertJob(cwd, jobPatch) {
 // index copy of a restored job, which clears completedAt and cancelledAt).
 export function updateJobRecord(cwd, jobId, mutate, indexExtra = null, lockOptions = {}) {
   return withStateLock(cwd, (ctx) => {
-    const jobFile = resolveJobFile(cwd, jobId);
+    const jobFile = jobFileAt(ctx.stateDir, jobId);
     let existing = null;
     try {
       existing = readJobFile(jobFile);
@@ -576,8 +606,8 @@ export function updateJobRecord(cwd, jobId, mutate, indexExtra = null, lockOptio
     }
 
     // The job JSON first, then the index (design §6.5).
-    writeJobFileLocked(cwd, jobId, nextJob, ctx);
-    const state = loadState(cwd);
+    writeJobFileLocked(ctx.stateDir, jobId, nextJob, ctx);
+    const state = loadStateAt(ctx.stateDir);
     const timestamp = nowIso();
     const existingIndex = state.jobs.findIndex((job) => job.id === jobId);
     if (existingIndex === -1) {
@@ -595,7 +625,7 @@ export function updateJobRecord(cwd, jobId, mutate, indexExtra = null, lockOptio
         updatedAt: timestamp
       };
     }
-    saveStateLocked(cwd, state, ctx);
+    saveStateLocked(ctx.stateDir, state, ctx);
     return nextJob;
   }, lockOptions);
 }
@@ -617,7 +647,7 @@ export function assignJobWorkerPid(cwd, jobId, pid) {
   return { assigned, job };
 }
 
-export function reconcileJobWorkerState(cwd, job) {
+function reconcileJobWorkerStateAt(stateDir, job) {
   if (
     !isWaitingJobStatus(job.status) ||
     !Number.isInteger(job.pid) ||
@@ -627,7 +657,7 @@ export function reconcileJobWorkerState(cwd, job) {
     return { outcome: "unchanged", job };
   }
 
-  const jobFile = resolveJobFile(cwd, job.id);
+  const jobFile = jobFileAt(stateDir, job.id);
   try {
     const storedJob = readJobFile(jobFile);
     if (isTerminalJobStatus(storedJob.status)) {
@@ -668,17 +698,21 @@ export function reconcileJobWorkerState(cwd, job) {
   };
 }
 
+export function reconcileJobWorkerState(cwd, job) {
+  return reconcileJobWorkerStateAt(resolveStateDir(cwd), job);
+}
+
 function workerGone(job) {
   return isWaitingJobStatus(job.status) && Number.isInteger(job.pid) && job.pid > 0 && !isProcessAlive(job.pid);
 }
 
 // Every member's JSON is read: a file time cannot tell whether the index holds
 // it (an unrelated commit makes state.json newer than a lagging job file).
-function needsReconcile(cwd, job) {
+function needsReconcile(stateDir, job) {
   if (workerGone(job)) {
     return true;
   }
-  const effective = readEffective(cwd, job);
+  const effective = readEffective(stateDir, job);
   if (effective.source === "unknown") {
     return false;
   }
@@ -689,11 +723,11 @@ function needsReconcile(cwd, job) {
 // Reconcile under the lock, on the effective status of every member (design
 // §6.2, §6.5): a waiting job whose worker is gone becomes failed (JSON first,
 // then the index); an index that lags behind its JSON is brought up to date.
-function reconcileUnderLock(cwd) {
+function reconcileUnderLock(cwd, resolved = null) {
   return withStateLock(cwd, (ctx) => {
-    const state = loadState(cwd);
+    const state = loadStateAt(ctx.stateDir);
     state.jobs = state.jobs.map((job) => {
-      const effective = readEffective(cwd, job);
+      const effective = readEffective(ctx.stateDir, job);
       if (effective.source === "unknown") {
         return job;
       }
@@ -709,38 +743,40 @@ function reconcileUnderLock(cwd) {
           errorMessage: UNREPORTED_PROCESS_EXIT_MESSAGE
         };
         if (effective.source === "json") {
-          writeJobFileLocked(cwd, job.id, { ...effective.record, ...failed }, ctx);
+          writeJobFileLocked(ctx.stateDir, job.id, { ...effective.record, ...failed }, ctx);
         }
         next = { ...next, ...failed };
       }
       return next;
     });
-    return saveStateLocked(cwd, state, ctx).jobs;
-  });
+    return saveStateLocked(ctx.stateDir, state, ctx).jobs;
+  }, {}, resolved);
 }
 
 // Snapshot only: use the current job record and worker outcome without
 // taking a lock, creating admission, or persisting reconciliation.
-function readOnlyJobs(cwd, jobs) {
+function readOnlyJobsAt(stateDir, jobs) {
   return jobs.map((job) => {
-    const effective = readEffective(cwd, job);
+    const effective = readEffective(stateDir, job);
     if (effective.source === "unknown") return job;
-    return reconcileJobWorkerState(cwd, applyEffective(job, effective)).job;
+    return reconcileJobWorkerStateAt(stateDir, applyEffective(job, effective)).job;
   });
 }
 
 export function listJobsReadOnly(cwd) {
-  return readOnlyJobs(cwd, loadState(cwd).jobs);
+  const stateDir = resolveStateDir(cwd);
+  return readOnlyJobsAt(stateDir, loadStateAt(stateDir).jobs);
 }
 
 export function listJobs(cwd) {
-  const state = loadState(cwd);
+  const resolved = resolveWorkspaceState(cwd);
+  const state = loadStateAt(resolved.stateDir);
   // Lock-free first look: only take the lock when something needs a change.
-  if (!state.jobs.some((job) => needsReconcile(cwd, job))) {
+  if (!state.jobs.some((job) => needsReconcile(resolved.stateDir, job))) {
     return state.jobs;
   }
   try {
-    return reconcileUnderLock(cwd);
+    return reconcileUnderLock(cwd, resolved);
   } catch (error) {
     if (!(error instanceof StateLockUnavailable || error instanceof StateLockTimeout)) {
       throw error;
@@ -748,7 +784,7 @@ export function listJobs(cwd) {
     // Reading never depends on the lock: show the effective status of every
     // job without writing, and say why nothing was reconciled.
     stderrf`state: job list not reconciled (${error.message})\n`;
-    return readOnlyJobs(cwd, state.jobs);
+    return readOnlyJobsAt(resolved.stateDir, state.jobs);
   }
 }
 
@@ -771,8 +807,9 @@ export function getConfig(cwd) {
 // reader that catches that window dies on JSON.parse before ever starting the
 // job ("Process exited without reporting.", observed 2026-07-29).
 export function writeJobFile(cwd, jobId, payload) {
-  ensureStateDir(cwd);
-  const jobFile = resolveJobFile(cwd, jobId);
+  const stateDir = resolveStateDir(cwd);
+  ensureStateDirAt(stateDir);
+  const jobFile = jobFileAt(stateDir, jobId);
   const tempFile = `${jobFile}.${process.pid}.tmp`;
   fs.writeFileSync(tempFile, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
   fs.renameSync(tempFile, jobFile);
@@ -781,9 +818,9 @@ export function writeJobFile(cwd, jobId, payload) {
 
 // The same write for an existing record, under the state lock: the rename
 // only happens while this process still owns the lock (design §6.2).
-function writeJobFileLocked(cwd, jobId, payload, ctx) {
-  ensureStateDir(cwd);
-  const jobFile = resolveJobFile(cwd, jobId);
+function writeJobFileLocked(stateDir, jobId, payload, ctx) {
+  ensureStateDirAt(stateDir);
+  const jobFile = jobFileAt(stateDir, jobId);
   const tempFile = `${jobFile}.${process.pid}.tmp`;
   fs.writeFileSync(tempFile, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
   renameUnderLock(tempFile, jobFile, ctx);
