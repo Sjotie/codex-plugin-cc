@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.7-sjotie.39 (fork, Factory #9348; 2026-12-22)
+
+- Claude Code 2.1.354 darwin/arm64 is a proven provider version: native receipt proof on that exact
+  binary (249230c5…, the same bytes as the Claude Code that claude-agent-sdk 0.3.354 bundles)
+  (`docs/releases/claude-code-2.1.354-receipt-evidence.json`). evidenceCommit is the version-bump commit
+  of this release on main, so the proof covers the product as shipped, including the #6684 state-lock
+  fixes that landed on main after sjotie.38 (`session-admission.mjs`, `state.mjs`).
+
 ## 1.0.7-sjotie.38 (fork, Factory #7145; 2026-11-25)
 
 - Claude Code 2.1.332 darwin/arm64 is a proven provider version: native receipt proof on that exact
