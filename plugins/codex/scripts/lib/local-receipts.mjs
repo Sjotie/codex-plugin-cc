@@ -18,6 +18,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const LOCAL_RECEIPT_SCHEMA = "codex-companion-local-receipt-v1";
+// What a proof run puts in its own fixture before it has proven anything, so
+// that the plugin copy under test admits the binary. A red or killed run leaves
+// it behind; outside such a copy it is never a proof.
+export const CANDIDATE_SCHEMA = "codex-companion-local-receipt-candidate-v1";
 const PLUGIN_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const HEX64 = /^[a-f0-9]{64}$/;
 const FILE_NAME = /^claude-code-(\d+\.\d+\.\d+)-([a-z0-9]+)-([a-z0-9]+)-([a-f0-9]{64})\.json$/;
@@ -79,7 +83,9 @@ function readReceiptFile(file, nameHash) {
 // Every receipt for this platform, each with problem null (it counts) or the
 // reason it does not. A bad file affects only itself. A missing folder is an
 // empty list; an unreadable one is an empty list with a reason.
-export function readLocalReceipts({ directory, receiptAdapter, proofScriptSha256 }) {
+// candidates: true only in the plugin copy of a proof run; it then reads
+// candidates and nothing else.
+export function readLocalReceipts({ directory, receiptAdapter, proofScriptSha256, candidates = false }) {
   let names;
   try {
     names = fs.readdirSync(directory).sort();
@@ -95,10 +101,11 @@ export function readLocalReceipts({ directory, receiptAdapter, proofScriptSha256
     receipts.push(row);
     try {
       const r = readReceiptFile(file, nameHash);
-      if (r?.schema !== LOCAL_RECEIPT_SCHEMA || r.provider !== "claude-code" || r.version !== version || r.platform !== platform || r.arch !== arch ||
+      if (!candidates && r?.schema === CANDIDATE_SCHEMA) throw new Error("it is the candidate of a proof run, not a finished proof");
+      if (r?.schema !== (candidates ? CANDIDATE_SCHEMA : LOCAL_RECEIPT_SCHEMA) || r.provider !== "claude-code" || r.version !== version || r.platform !== platform || r.arch !== arch ||
         r.receiptAdapter !== receiptAdapter || ![r.binarySha256, r.admissionCodeSha256, r.proofScriptSha256].every((h) => typeof h === "string" && HEX64.test(h))) throw new Error("malformed");
       const checks = Object.values(r.checks ?? {});
-      if (r.passed !== true || checks.length === 0 || !checks.every((ok) => ok === true)) throw new Error("its proof run was not green");
+      if (!candidates && (r.passed !== true || checks.length === 0 || !checks.every((ok) => ok === true))) throw new Error("its proof run was not green");
       row.binarySha256 = r.binarySha256;
       if (r.admissionCodeSha256 !== admissionCodeSha256()) row.problem = "lapsed: the plugin's admission code changed since that proof";
       else if (r.proofScriptSha256 !== proofScriptSha256) row.problem = "lapsed: the released proof script is another one than that proof used";

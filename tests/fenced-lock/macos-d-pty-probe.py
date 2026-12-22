@@ -360,6 +360,7 @@ def publish_candidate(repo, manifest_bytes, candidate, head, shapes, evidence, d
 
 
 LOCAL_SCHEMA = "codex-companion-local-receipt-v1"
+CANDIDATE_SCHEMA = "codex-companion-local-receipt-candidate-v1"  # admits only in the run's own plugin copy
 
 
 def write_local_receipt(directory, receipt):
@@ -419,7 +420,8 @@ if (root && m) {
   let token = null;
   // Completion faults, only on SessionStart and only when the controller names
   // one: after the hook wrote its token, exit one, SIGKILL itself, or deliver
-  // only the first half of that stdout and exit zero.
+  // that stdout only up to the first id and exit zero. Claude passes such text
+  // to the model, so a cut at a fixed length would show it part of the ids.
   let fault = null;
   try { fault = event === "SessionStart" ? fs.readFileSync(`${root}/fault`, "utf8").trim() || null : null; } catch {}
   if (fault) log({ kind: "fault", at: Date.now(), fault });
@@ -427,7 +429,7 @@ if (root && m) {
   process.stdout.write = (chunk, ...rest) => {
     let t = null; try { t = JSON.parse(String(chunk)).codexStateLockAdmission; } catch {}
     if (t) token = t;
-    if (t && fault === "partial") { const text = String(chunk); return write(text.slice(0, Math.floor(text.length / 2)), () => process.exit(0)); }
+    if (t && fault === "partial") { const text = String(chunk); return write(text.slice(0, text.indexOf(t.capabilityId)), () => process.exit(0)); }
     if (t && fault === "exit-one") return write(chunk, () => process.exit(1));
     if (t && fault === "killed") return write(chunk, () => { log({ kind: "hook-killed", at: Date.now(), attemptId: t.attemptId ?? null }); process.kill(process.pid, "SIGKILL"); });
     return write(chunk, ...rest);
@@ -667,9 +669,9 @@ def main():
         module = json.dumps("file://" + os.path.join(plugin, "scripts/lib/local-receipts.mjs"))
         code_sha = subprocess.run(["node", "--input-type=module", "-e", f"process.stdout.write((await import({module})).admissionCodeSha256())"],
                                   env={k: v for k, v in os.environ.items() if k != "NODE_OPTIONS"}, capture_output=True, text=True, check=True).stdout
-        local_receipt = {"schema": LOCAL_SCHEMA, "provider": "claude-code", "version": expected, "platform": "darwin", "arch": "arm64", "receiptAdapter": ADAPTER,
-                         "binarySha256": binary_sha, "admissionCodeSha256": code_sha, "proofScriptSha256": file_sha(__file__), "passed": True}
-        write_local_receipt(manifest["localReceiptsDir"], {**local_receipt, "checks": {"candidateOfThisRunOnly": True}})
+        local_receipt = {"provider": "claude-code", "version": expected, "platform": "darwin", "arch": "arm64", "receiptAdapter": ADAPTER,
+                         "binarySha256": binary_sha, "admissionCodeSha256": code_sha, "proofScriptSha256": file_sha(__file__)}
+        write_local_receipt(manifest["localReceiptsDir"], {"schema": CANDIDATE_SCHEMA, **local_receipt, "passed": False})
     hooks = json.load(open(os.path.join(plugin, "hooks/hooks.json")))
     assert hooks["hooks"]["SessionStart"][0]["hooks"][0]["command"] == COMMAND, "fixed SessionStart command changed"
 
@@ -1091,7 +1093,7 @@ def main():
             try:
                 evidence = {"ticket": 9416, "evidenceCommit": summary["repoHead"], "summary": sanitized(summary)}
                 summary["localReceipt"] = write_local_receipt(os.path.join(os.path.expanduser("~"), ".codex-companion", "provider-receipts"),
-                    {**local_receipt, "provenAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "checks": summary["checks"], "evidence": evidence})
+                    {"schema": LOCAL_SCHEMA, **local_receipt, "passed": True, "provenAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "checks": summary["checks"], "evidence": evidence})
             except Exception as error:  # noqa: BLE001 - green run, receipt not written
                 summary["passed"] = False
                 summary["failure"] = f"local receipt not written: {error}"

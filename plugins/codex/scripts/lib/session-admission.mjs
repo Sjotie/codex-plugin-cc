@@ -61,7 +61,7 @@ function localProofs() {
   if (local) return local;
   const { proofScript, localReceiptsDir: runDirectory } = releaseManifest();
   const directory = runDirectory ?? localReceiptsDir();
-  local = { directory, ...readLocalReceipts({ directory, receiptAdapter: RECEIPT_ADAPTER, proofScriptSha256: proofScript?.sha256 }) };
+  local = { directory, ...readLocalReceipts({ directory, receiptAdapter: RECEIPT_ADAPTER, proofScriptSha256: proofScript?.sha256, candidates: runDirectory !== undefined }) };
   return local;
 }
 

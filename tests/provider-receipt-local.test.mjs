@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { ADMISSION_CODE, admissionCodeSha256, readLocalReceipts, runningClaudeBinarySha256 } from "../plugins/codex/scripts/lib/local-receipts.mjs";
+import { ADMISSION_CODE, CANDIDATE_SCHEMA, admissionCodeSha256, readLocalReceipts, runningClaudeBinarySha256 } from "../plugins/codex/scripts/lib/local-receipts.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const plugin = path.join(repo, "plugins/codex");
@@ -53,7 +53,7 @@ function pythonWrite(directory, receipt) {
 }
 const receiptFor = (version, binarySha256, extra = {}) => ({ schema: "codex-companion-local-receipt-v1", provider: "claude-code", version, platform: process.platform, arch: process.arch,
   receiptAdapter: "session-start-hook-success-v1", binarySha256, admissionCodeSha256: admissionCodeSha256(), proofScriptSha256: manifest.proofScript.sha256, passed: true, checks: { all: true }, ...extra });
-const read = (directory) => readLocalReceipts({ directory, receiptAdapter: "session-start-hook-success-v1", proofScriptSha256: manifest.proofScript.sha256 });
+const read = (directory, extra = {}) => readLocalReceipts({ ...extra, directory, receiptAdapter: "session-start-hook-success-v1", proofScriptSha256: manifest.proofScript.sha256 });
 
 test("what the proof script writes is what the plugin reads; two runs give two files", { skip: unix.skip || (!python && "python3 not available") }, (t) => {
   const dir = path.join(temp(t), "new/provider-receipts");
@@ -66,6 +66,16 @@ test("what the proof script writes is what the plugin reads; two runs give two f
   assert.equal(unreadable, null);
   assert.deepEqual(receipts.map((r) => [r.version, r.binarySha256, r.problem]).sort(), [["2.9.9", "a".repeat(64), null], ["2.9.9", "b".repeat(64), null]]);
   assert.deepEqual(read(path.join(dir, "missing")), { receipts: [], unreadable: null });
+});
+
+test("the file a proof run writes before it is green is a candidate for the plugin, never a proof", { skip: unix.skip || (!python && "python3 not available") }, (t) => {
+  // The exact lines of the script, so that a change there cannot make a candidate count again.
+  const source = fs.readFileSync(path.join(repo, manifest.proofScript.path), "utf8");
+  assert.match(source, /write_local_receipt\(manifest\["localReceiptsDir"\], \{"schema": CANDIDATE_SCHEMA, \*\*local_receipt, "passed": False\}\)/);
+  const dir = path.join(temp(t), "receipts");
+  pythonWrite(dir, receiptFor("2.9.9", "a".repeat(64), { schema: CANDIDATE_SCHEMA, passed: false, checks: undefined }));
+  assert.match(read(dir).receipts[0].problem, /candidate of a proof run/);
+  assert.equal(read(dir, { candidates: true }).receipts[0].problem, null);
 });
 
 test("the proof script refuses to write a local receipt when it is not the released one", { skip: mac.skip || (process.arch !== "arm64" && "arm64 only") || (!python && "python3 not available") }, (t) => {

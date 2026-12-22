@@ -949,6 +949,8 @@ for (const [label, setup, reason] of [
   ["no local proof", () => ({}), /provider version unproven .*no proof in this plugin's provider-receipts\.json or on this machine/],
   ["a red proof", (f) => localProof(f, { passed: false }), /provider version unproven .*not green/],
   ["a proof with one red check", (f) => localProof(f, { checks: { startup: true, faults: false } }), /provider version unproven .*not green/],
+  ["the candidate a red proof run left behind", (f) => localProof(f, { schema: "codex-companion-local-receipt-candidate-v1", passed: false, checks: undefined }), /provider version unproven .*candidate of a proof run, not a finished proof/],
+  ["a candidate that claims to be green", (f) => localProof(f, { schema: "codex-companion-local-receipt-candidate-v1" }), /provider version unproven .*candidate of a proof run, not a finished proof/],
   ["a proof without checks", (f) => localProof(f, { checks: {} }), /provider version unproven .*not green/],
   ["another admission code", (f) => localProof(f, { admissionCodeSha256: "0".repeat(64) }), /provider version unproven .*lapsed: the plugin's admission code changed/],
   ["another proof script", (f) => localProof(f, { proofScriptSha256: "0".repeat(64) }), /provider version unproven .*lapsed: the released proof script/],
@@ -982,6 +984,16 @@ test("#9416: a real change of the admission code lapses the proof", options, (t)
   fs.appendFileSync(path.join(root, "plugins/codex/scripts/lib/state.mjs"), "\n// changed\n");
   assert.equal(same.classify(), "definitive");
   assert.match(same.consume({}, "denied").error.message, /lapsed: the plugin's admission code changed/);
+});
+
+test("#9416: the plugin copy of a proof run admits its candidate, and only a candidate", options, (t) => {
+  const root = copiedRepo(t), manifest = path.join(root, "plugins/codex/scripts/lib/provider-receipts.json");
+  for (const [change, admitted] of [[{ schema: "codex-companion-local-receipt-candidate-v1", passed: false, checks: undefined }, true], [{}, false]]) {
+    const f = fixture(t, root), { binary } = localProof(f, change);
+    fs.writeFileSync(manifest, JSON.stringify({ ...manifestOf(defaultRepo), localReceiptsDir: proofsDir(f) }));
+    localSession(f, { binary });
+    assert.equal(f.consume().acquired, admitted);
+  }
 });
 
 test("#9416: resuming a session under another binary of the proven version refuses", options, (t) => {
