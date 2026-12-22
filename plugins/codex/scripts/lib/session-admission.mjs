@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { resolveWorkspaceRoot } from "./workspace.mjs";
 import { TRANSCRIPT_PATH_ENV } from "./claude-session-transfer.mjs";
+import { localReceiptsDir, readLocalReceipts, runningClaudeBinarySha256 } from "./local-receipts.mjs";
 
 export const STATE_LOCK_ADMISSION_ENV = "CODEX_COMPANION_LOCK_ADMISSION";
 export const SESSION_START_COMMAND = 'node "${CLAUDE_PLUGIN_ROOT}/scripts/session-lifecycle-hook.mjs" SessionStart';
@@ -24,11 +25,11 @@ const fail = (message) => { throw new Error(`Session admission refused: ${messag
 // like any other; it only tells a waiting consumer that waiting may help.
 const notYet = (message) => { throw Object.assign(new Error(`Session admission refused: ${message}`), { receiptPending: true }); };
 
-// Proven provider versions are reviewed data, not code (LOW-7). Exactly one
+// Released provider versions are reviewed data, not code (LOW-7). Exactly one
 // entry must match version, platform and process.arch; anything missing,
-// corrupt or contradictory refuses.
+// corrupt or contradictory refuses, also what was proven on this machine.
 let manifest = null;
-function provenEntries() {
+function releaseManifest() {
   if (manifest) return manifest;
   let data;
   try { data = JSON.parse(fs.readFileSync(MANIFEST, "utf8")); } catch { fail("provider receipt manifest missing or corrupt"); }
@@ -43,16 +44,76 @@ function provenEntries() {
     if (keys.has(key)) fail(`provider receipt manifest lists ${key} twice`);
     keys.add(key);
   }
-  manifest = data.entries;
+  manifest = data;
   return manifest;
+}
+const provenEntries = () => releaseManifest().entries;
+
+function releaseEntry(version) {
+  return provenEntries().find((e) => e.version === version && e.platform === process.platform && e.arch === process.arch && e.receiptAdapter === RECEIPT_ADAPTER) ?? null;
+}
+
+// The proofs made on this machine (#9416). The released manifest names the one
+// proof script whose receipts count. localReceiptsDir is only ever set in the
+// proof run's own copy of the plugin, so that the run takes this same route.
+let local = null;
+function localProofs() {
+  if (local) return local;
+  const { proofScript, localReceiptsDir: runDirectory } = releaseManifest();
+  const directory = runDirectory ?? localReceiptsDir();
+  local = { directory, ...readLocalReceipts({ directory, receiptAdapter: RECEIPT_ADAPTER, proofScriptSha256: proofScript?.sha256 }) };
+  return local;
+}
+
+// Whether, by which list and why (not) this binary is admitted. Without a
+// binarySha256 the answer is about the version only: some binary of it counts.
+export function providerAdmission(version, binarySha256) {
+  const entry = releaseEntry(version);
+  if (entry) {
+    const other = binarySha256 && entry.binarySha256 !== binarySha256 ? "; this binary is another one than the proven one, the released list goes by version" : "";
+    return { admitted: true, by: "release", reason: `listed in provider-receipts.json${other}` };
+  }
+  const { receipts, unreadable } = localProofs();
+  const mine = receipts.filter((r) => r.version === version);
+  const valid = mine.filter((r) => r.problem === null);
+  const match = binarySha256 === undefined ? valid[0] : valid.find((r) => r.binarySha256 === binarySha256);
+  if (match) return { admitted: true, by: "local", reason: `proven on this machine: ${match.file}` };
+  let reason = "no proof in this plugin's provider-receipts.json or on this machine";
+  if (valid.length) reason = binarySha256 ? "the proof on this machine is for another binary of this version" : "the running binary could not be identified, so its proof on this machine cannot be matched";
+  else if (mine.length) reason = mine.map((r) => `${r.file} ${r.problem}`).join("; ");
+  else if (unreadable) reason = unreadable;
+  return { admitted: false, by: null, reason };
+}
+
+export function admissionSources() {
+  return { proofScriptSha256: releaseManifest().proofScript?.sha256 ?? null, receiptsDir: localProofs().directory };
 }
 
 export function providerVersionProven(version) {
-  return provenEntries().some((e) => e.version === version && e.platform === process.platform && e.arch === process.arch && e.receiptAdapter === RECEIPT_ADAPTER);
+  return providerAdmission(version).admitted;
 }
 
+const providerName = (version) => `${PROVIDER} ${typeof version === "string" ? version.slice(0, 32) : "unknown"} on ${process.platform}/${process.arch}`;
+
 function requireProvenVersion(version) {
-  if (!providerVersionProven(version)) fail(`provider version unproven (${PROVIDER} ${typeof version === "string" ? version.slice(0, 32) : "unknown"} on ${process.platform}/${process.arch})`);
+  const { admitted, reason } = providerAdmission(version);
+  if (!admitted) fail(`provider version unproven (${providerName(version)}): ${reason}`);
+}
+
+function requireProvenBinary(version, binarySha256) {
+  const { admitted, reason } = providerAdmission(version, HEX64.test(binarySha256 ?? "") ? binarySha256 : null);
+  if (!admitted) fail(`provider binary unproven (${providerName(version)}): ${reason}`);
+}
+
+// For the SessionStart hook: the hash of the running Claude binary, which the
+// hook's token carries into the receipt. Consumers never look at processes.
+// Only when a proof on this machine could need it; it reads the whole binary.
+export function runningBinaryForReceipt() {
+  try {
+    return localProofs().receipts.some((r) => r.problem === null) ? runningClaudeBinarySha256() : null;
+  } catch {
+    return null; // a broken manifest refuses everything anyway
+  }
 }
 
 // Early visibility only, never admission: the receipt in the transcript stays
@@ -66,23 +127,26 @@ function requireProvenVersion(version) {
 // reports itself; that is the fallback.
 // Returns null when the running version is proven or unknown, otherwise a text
 // naming what refuses and the route to a fix.
-export function unprovenRunningVersionNotice(execPath = process.env.CLAUDE_CODE_EXECPATH, agent = process.env.AI_AGENT) {
+// binarySha256: what runningBinaryForReceipt found, for a version proven on this machine.
+export function unprovenRunningVersionNotice(binarySha256 = null, execPath = process.env.CLAUDE_CODE_EXECPATH, agent = process.env.AI_AGENT) {
   const fromAgent = /^claude-code_(\d+)-(\d+)-(\d+)(?:_|$)/.exec(agent ?? "");
   const version = /^\d+\.\d+\.\d+$/.exec(path.basename(execPath ?? ""))?.[0] ?? (fromAgent ? fromAgent.slice(1, 4).join(".") : undefined);
   if (!version) return null;
   const refuses = "so every Codex state write here (rescue, review, setup, job updates) refuses with 'admission refused'. Retrying does not help.";
-  let elsewhere;
+  let elsewhere, why;
   try {
-    if (providerVersionProven(version)) return null;
+    const admission = providerAdmission(version, binarySha256);
+    if (admission.admitted) return null;
+    why = admission.reason;
     elsewhere = provenEntries().filter((e) => e.version === version).map((e) => `${e.platform}/${e.arch}`);
   } catch {
     return `Codex Companion: this plugin's provider-receipts.json is missing or malformed, ${refuses} ` +
       "Reinstall or update the plugin; the manifest is reviewed data and is not repaired here.";
   }
   const where = elsewhere.length ? ` (it is proven only on ${[...new Set(elsewhere)].join(", ")})` : "";
-  return `Codex Companion: Claude Code ${version} on ${process.platform}/${process.arch} has no receipt proof in this plugin's ` +
-    `provider-receipts.json${where}, ${refuses} The fix is a plugin release that lists it, after a native receipt proof on this platform in the ` +
-    `codex-plugin-cc source repository (not the installed plugin): uv run python tests/fenced-lock/macos-d-pty-probe.py --expect-version ${version} --prepare-candidate.`;
+  return `Codex Companion: Claude Code ${version} on ${process.platform}/${process.arch} has no valid receipt proof${where}, ${refuses} Reason: ${why}. ` +
+    "The fix is the native receipt proof on this machine, run in a clean checkout of the installed release of the codex-plugin-cc source repository (not the installed plugin): " +
+    `uv run python tests/fenced-lock/macos-d-pty-probe.py --expect-version ${version} --local-receipt. A green run admits this version for sessions started or resumed after it.`;
 }
 
 export function resolveAdmissionStateDirForWorkspace(workspaceRoot) {
@@ -250,6 +314,8 @@ export function readSessionReceipt(locator, expected) {
   if (output.continue !== true || output.suppressOutput !== true || token.capabilityId !== expected.capabilityId ||
     token.sessionId !== locator.sessionId || token.root !== locator.root || !SOURCES.has(token.source) ||
     a.hookName !== `SessionStart:${token.source}` || (expected.source != null && token.source !== expected.source)) fail("provider receipt token mismatch");
+  // A proof made on this machine is for one binary: the one this attempt's hook measured.
+  requireProvenBinary(latest.version, token.binarySha256);
   return token;
 }
 

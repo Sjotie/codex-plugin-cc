@@ -53,8 +53,24 @@ can leave the new files or `.candidate-`/`.rollback-<pid>` temps; the next run
 refuses at its start and names them. macOS and Linux only (flock).
 Without the flag the entry must already be listed, with this binary's hash.
 
+--local-receipt (#9416; the version must not be listed either) proves the
+version for this machine only, without a plugin release:
+
+    factory-job run --name receipt-X.Y.Z --kind net -- \\
+      env TMPDIR="$FACTORY_SCRATCH_DIR/<ticket>" \\
+      uv run python tests/fenced-lock/macos-d-pty-probe.py --expect-version X.Y.Z --local-receipt
+
+Only a fully green run writes one file, to ~/.codex-companion/provider-receipts/,
+and prints its path as "localReceipt"; the checkout is never written. The plugin
+admits exactly the measured binary, as long as its admission code and its
+released proof script are the ones of this run, so run it from a clean checkout
+of the installed release. This script refuses when its own hash is not the one
+in provider-receipts.json ("proofScript"): a changed script is reviewed and
+released first. During the run the plugin copy reads its list from the fixture,
+so the run takes the same route as a session does afterwards.
+
 Options: --expect-version X.Y.Z (required; must equal `claude --version`),
---prepare-candidate, --auto-window TOKENS (default and minimum 100000: from
+--prepare-candidate, --local-receipt, --auto-window TOKENS (default and minimum 100000: from
 2.1.332 Claude Code reads a smaller CLAUDE_CODE_AUTO_COMPACT_WINDOW as 100k, so
 the window recorded is the one Claude uses), --max-fills N (default 150),
 --auto-minutes M (default 25), --claude PATH. It keeps its fixture directory as evidence, writes
@@ -343,6 +359,29 @@ def publish_candidate(repo, manifest_bytes, candidate, head, shapes, evidence, d
     return [candidate["fixtures"], candidate["evidenceSummary"], MANIFEST_REL]
 
 
+LOCAL_SCHEMA = "codex-companion-local-receipt-v1"
+
+
+def write_local_receipt(directory, receipt):
+    """One new file, named by the hash of its bytes: whole or not there. The
+    plugin ignores any other name, so a temp a killed run leaves counts for
+    nothing. Returns its path."""
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    data = (json.dumps(receipt, indent=1) + "\n").encode()
+    name = f"claude-code-{receipt['version']}-{receipt['platform']}-{receipt['arch']}-{hashlib.sha256(data).hexdigest()}.json"
+    fd, temp = tempfile.mkstemp(prefix=".writing-", dir=directory)  # mode 0600
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temp, os.path.join(directory, name))
+    except BaseException:
+        os.unlink(temp)
+        raise
+    return os.path.join(directory, name)
+
+
 def sanitized(summary):
     """The summary with the fixture root and the home directory as placeholders."""
     text = json.dumps(summary)
@@ -397,7 +436,7 @@ if (root && m) {
   // instead of guessing Claude's project-directory naming.
   const transcriptPath = () => { try { const m = [...fs.readFileSync(process.env.CLAUDE_ENV_FILE, "utf8").matchAll(/^export CODEX_COMPANION_TRANSCRIPT_PATH='(.*)'$/gm)].at(-1); return m ? m[1] : null; } catch { return null; } };
   process.on("exit", (code) => { const t = event === "SessionStart" ? transcriptPath() : null;
-    log({ kind: "hook-exit", at: Date.now(), code, attemptId: token?.attemptId ?? null, capabilityId: token?.capabilityId ?? null, source: token?.source ?? null, transcriptPath: t, transcriptExistsAtExit: t ? fs.existsSync(t) : null }); });
+    log({ kind: "hook-exit", at: Date.now(), code, attemptId: token?.attemptId ?? null, capabilityId: token?.capabilityId ?? null, source: token?.source ?? null, binarySha256: token?.binarySha256 ?? null, transcriptPath: t, transcriptExistsAtExit: t ? fs.existsSync(t) : null }); });
 }
 """
 
@@ -554,7 +593,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--claude", default=shutil.which("claude") or "claude")
     ap.add_argument("--expect-version", required=True)
-    ap.add_argument("--prepare-candidate", action="store_true")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--prepare-candidate", action="store_true")
+    mode.add_argument("--local-receipt", action="store_true")
     ap.add_argument("--auto-window", type=int, default=100000)
     ap.add_argument("--max-fills", type=int, default=150)
     ap.add_argument("--auto-minutes", type=float, default=25)
@@ -578,12 +619,16 @@ def main():
     manifest = json.loads(manifest_bytes)
     listed = lambda m: [e for e in m["entries"] if (e["version"], e["platform"], e["arch"]) == (expected, "darwin", "arm64")]
     candidate = None
-    if args.prepare_candidate:
-        assert not listed(manifest), f"{expected} is already listed; --prepare-candidate is for a version without an entry"
+    if args.prepare_candidate or args.local_receipt:
+        assert not listed(manifest), f"{expected} is already listed; this proof is for a version without an entry"
         dirty = subprocess.run(["git", "status", "--porcelain", "--", "plugins/codex", os.path.relpath(__file__, REPO)], cwd=REPO, capture_output=True, text=True, check=True).stdout
+        assert not dirty.strip(), "commit plugins/codex and this harness first: evidenceCommit must hold the exact bytes of the run"
+    if args.local_receipt:
+        assert (manifest.get("proofScript") or {}).get("sha256") == file_sha(__file__), \
+            "this script is not the released proof script (proofScript in provider-receipts.json); a changed script needs a reviewed plugin release"
+    if args.prepare_candidate:
         leftovers = candidate_leftovers(REPO, {"fixtures": candidate_paths(expected)["fixtures"], "evidenceSummary": candidate_paths(expected)["evidenceSummary"]})
         assert not leftovers, leftover_refusal(leftovers)
-        assert not dirty.strip(), "commit plugins/codex and this harness first: evidenceCommit must hold the exact bytes of the run"
         # Placeholders until the run is green; validated like any entry.
         candidate = {"provider": "claude-code", "version": expected, "platform": "darwin", "arch": "arm64", "receiptAdapter": ADAPTER,
                      "binarySha256": file_sha(claude_bin), "evidenceCommit": "0" * 40, "evidenceSummary": candidate_paths(expected)["evidenceSummary"],
@@ -591,11 +636,16 @@ def main():
         # Only the run's own copy of the plugin gets the candidate (below);
         # the checkout is written only after a fully green run.
         manifest["entries"].append(candidate)
-    entry = listed(manifest)
-    assert len(entry) == 1, f"provider-receipts.json needs exactly one darwin/arm64 entry for {expected}"
-    assert entry[0]["binarySha256"] == file_sha(claude_bin), "manifest binarySha256 is not the measured Claude binary"
+    binary_sha = file_sha(claude_bin)
+    if not args.local_receipt:
+        entry = listed(manifest)
+        assert len(entry) == 1, f"provider-receipts.json needs exactly one darwin/arm64 entry for {expected}"
+        assert entry[0]["binarySha256"] == binary_sha, "manifest binarySha256 is not the measured Claude binary"
 
     root = os.path.realpath(tempfile.mkdtemp(prefix="d-pty-probe-"))
+    if args.local_receipt:
+        # Only the run's own copy reads its local proofs from the fixture.
+        manifest["localReceiptsDir"] = os.path.join(root, "receipts")
     plugin = os.path.join(root, "plugin")
     subprocess.run(["git", "init", "--quiet", root], check=True)
     files = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "plugins/codex"], cwd=REPO, capture_output=True, text=True, check=True).stdout.split()
@@ -606,11 +656,20 @@ def main():
         os.makedirs(os.path.dirname(target), exist_ok=True)
         shutil.copyfile(os.path.join(REPO, rel), target)
         source_hashes[rel] = file_sha(target)
-    if candidate is not None:
+    if candidate is not None or args.local_receipt:
         copy = os.path.join(plugin, MANIFEST_REL[len("plugins/codex/"):])
         with open(copy, "w") as f:
             f.write(json.dumps(manifest, indent=2) + "\n")
         source_hashes[MANIFEST_REL] = file_sha(copy)
+    local_receipt = None
+    if args.local_receipt:
+        # The product's own hash of its admission code, taken from the copy under test.
+        module = json.dumps("file://" + os.path.join(plugin, "scripts/lib/local-receipts.mjs"))
+        code_sha = subprocess.run(["node", "--input-type=module", "-e", f"process.stdout.write((await import({module})).admissionCodeSha256())"],
+                                  env={k: v for k, v in os.environ.items() if k != "NODE_OPTIONS"}, capture_output=True, text=True, check=True).stdout
+        local_receipt = {"schema": LOCAL_SCHEMA, "provider": "claude-code", "version": expected, "platform": "darwin", "arch": "arm64", "receiptAdapter": ADAPTER,
+                         "binarySha256": binary_sha, "admissionCodeSha256": code_sha, "proofScriptSha256": file_sha(__file__), "passed": True}
+        write_local_receipt(manifest["localReceiptsDir"], {**local_receipt, "checks": {"candidateOfThisRunOnly": True}})
     hooks = json.load(open(os.path.join(plugin, "hooks/hooks.json")))
     assert hooks["hooks"]["SessionStart"][0]["hooks"][0]["command"] == COMMAND, "fixed SessionStart command changed"
 
@@ -654,7 +713,8 @@ def main():
     # session) makes the interactive Claude write no transcript at all
     # (bisected on the Mac over 51 variables), so no receipt could exist.
     env = {k: v for k, v in os.environ.items() if not (k.startswith("CODEX_COMPANION_") or k in ("CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "NODE_OPTIONS"))}
-    env.update({"TERM": "xterm-256color", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "D_PROBE_ROOT": root, "CLAUDE_PLUGIN_DATA": os.path.join(root, "data"),
+    # No user settings are loaded here, so the auto-updater is switched off explicitly (#9458).
+    env.update({"TERM": "xterm-256color", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1", "D_PROBE_ROOT": root, "CLAUDE_PLUGIN_DATA": os.path.join(root, "data"),
                 "NODE_OPTIONS": f"--import=file://{bootstrap}", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": str(args.auto_window)})
     argv = [args.claude, "--plugin-dir", plugin, "--setting-sources", "", "--settings", settings, "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--tools", "Bash",
             # Not auto mode (the default from 2.1.332): its classifier refused a
@@ -665,7 +725,7 @@ def main():
             # unchanged; the tool records in the transcript reflect this mode.
             "--permission-mode", "dontAsk"]
 
-    summary = {"root": root, "claudeVersion": version, "claudeBinarySha256": file_sha(claude_bin), "arch": platform.machine(), "repoHead": subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True, check=True).stdout.strip(),
+    summary = {"root": root, "claudeVersion": version, "claudeBinarySha256": binary_sha, "arch": platform.machine(), "repoHead": subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True, check=True).stdout.strip(),
                "sourceHashes": source_hashes, "harnessSha256": file_sha(__file__), "autoWindow": args.auto_window, "phases": [], "checks": {}}
     events_path = os.path.join(root, "events.jsonl")
 
@@ -992,6 +1052,11 @@ def main():
             "probeFilesAttributed": not unattributed_probes(),
             "autoWindowUsed": not window_warning_seen(),
         }
+        if args.local_receipt:
+            # The hook identified the binary under test in every session of the run.
+            measured = [e.get("binarySha256") for e in events("hook-exit", "SessionStart") if e.get("attemptId")]
+            summary["checks"]["runningBinaryMeasured"] = bool(measured) and all(m == binary_sha for m in measured)
+            summary["checks"]["binaryUnchanged"] = file_sha(claude_bin) == binary_sha
         summary["latencyMs"] = {label: s["latencyHookExitToReceiptMs"] for label, s in (("manual compact", manual), ("auto compact", auto)) if s}
         summary["passed"] = all(summary["checks"].values())
     except Exception as error:  # noqa: BLE001 - every failure lands in the summary
@@ -1022,8 +1087,17 @@ def main():
                 summary["passed"] = False
                 summary["failure"] = f"candidate not written: {error}"
             persist()
+        if local_receipt is not None and summary.get("passed"):
+            try:
+                evidence = {"ticket": 9416, "evidenceCommit": summary["repoHead"], "summary": sanitized(summary)}
+                summary["localReceipt"] = write_local_receipt(os.path.join(os.path.expanduser("~"), ".codex-companion", "provider-receipts"),
+                    {**local_receipt, "provenAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "checks": summary["checks"], "evidence": evidence})
+            except Exception as error:  # noqa: BLE001 - green run, receipt not written
+                summary["passed"] = False
+                summary["failure"] = f"local receipt not written: {error}"
+            persist()
         print(json.dumps({"summary": os.path.join(root, "summary.json"), "passed": summary.get("passed"), "latencyMs": summary.get("latencyMs"), "failure": summary.get("failure"), "failedChecks": [k for k, v in summary.get("checks", {}).items() if not v],
-                          "candidateWritten": summary.get("candidateWritten")}))
+                          "candidateWritten": summary.get("candidateWritten"), "localReceipt": summary.get("localReceipt")}))
     if deferred:
         sys.stdout.flush()
         signal.raise_signal(deferred[0])

@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { admissionCodeSha256 } from "../plugins/codex/scripts/lib/local-receipts.mjs";
 
 const defaultRepo = process.env.FENCED_LOCK_SESSION_PRODUCT_ROOT ?? fileURLToPath(new URL("../", import.meta.url));
 const CERT = "CODEX_COMPANION_LOCK_ADMISSION";
@@ -37,6 +38,15 @@ function fixture(t, repo = defaultRepo) {
     Object.defineProperty(process,'arch',{value:process.env.ADMISSION_FIXTURE_ARCH??'arm64'});
     globalThis.admissionPsCalls=0;
     cp.execFileSync=function(bin,args,...rest){
+      // How the hook identifies the running Claude binary (#9416): c.binary is
+      // that file, seen behind one shell as Claude runs a hook command.
+      if(bin==='/bin/ps') return '4242\\n';
+      if(bin==='/usr/sbin/lsof'){
+        const running=JSON.parse(fs.readFileSync(process.env.ADMISSION_FIXTURE,'utf8')).binary;
+        if(!running) throw Object.assign(new Error('fixture: no running binary'),{status:1});
+        const file=args.includes('4242')?running:'/bin/sh',st=fs.statSync(file,{bigint:true});
+        return 'p1\\nftxt\\nD0x'+st.dev.toString(16)+'\\ni'+st.ino+'\\nn'+file+'\\nftxt\\nD0x1\\ni1\\nn/fixture/other\\n';
+      }
       if(bin!=='ps' && bin!=='lsof') throw Object.assign(new Error('fixture spawn denied'),{code:'EPERM'});
       const c=JSON.parse(fs.readFileSync(process.env.ADMISSION_FIXTURE,'utf8'));
       if(bin==='lsof') throw Object.assign(new Error('no marker'),{status:1});
@@ -82,7 +92,8 @@ function fixture(t, repo = defaultRepo) {
     if(initial.fast){let tick=0;Object.defineProperty(performance,'now',{value:()=>tick+=10000});}
     syncBuiltinESMExports();
   `);
-  const env = { ...process.env, NODE_OPTIONS: "", CLAUDE_ENV_FILE: envFile,
+  // An own home: the proofs made on this machine must not leak in (#9416).
+  const env = { ...process.env, NODE_OPTIONS: "", HOME: path.join(root, "home"), CLAUDE_ENV_FILE: envFile,
     CLAUDE_PLUGIN_DATA: path.join(root, "data"), CLAUDE_CONFIG_DIR:path.join(root,"claude"), ADMISSION_FIXTURE: config };
   delete env[CERT];
   env.CLAUDE_CODE_SESSION_ID = "session-current";
@@ -786,7 +797,7 @@ const versionLink = (t, version) => {
   return path.join(dir, "claude");
 };
 for (const [label, execPath, source, warned, extraEnv = {}] of [
-  ["unproven native version", () => "/opt/claude/versions/0.0.1", "startup", /Claude Code 0\.0\.1 .*json, so .*'admission refused'.*source repository.*--expect-version 0\.0\.1 --prepare-candidate/s],
+  ["unproven native version", () => "/opt/claude/versions/0.0.1", "startup", /Claude Code 0\.0\.1 .*no valid receipt proof, so .*'admission refused'.*source repository.*--expect-version 0\.0\.1 --local-receipt/s],
   ["a version proven only on another arch", () => "/opt/claude/versions/2.1.308", "startup", /Claude Code 2\.1\.308 on darwin\/x64 .*\(it is proven only on darwin\/arm64\), so /s, { ADMISSION_FIXTURE_ARCH: "x64" }],
   ["a launcher symlink to an unproven version", (t) => versionLink(t, "0.0.1"), "startup", null],
   ["unproven native version on compact", () => "/opt/claude/versions/0.0.1", "compact", null],
@@ -795,7 +806,7 @@ for (const [label, execPath, source, warned, extraEnv = {}] of [
   // #5266: in stream-json mode Claude Code (2.1.308 and 2.1.321 measured, via
   // the launcher and direct) gives a hook no CLAUDE_CODE_EXECPATH; AI_AGENT
   // names the version the running process itself reports.
-  ["an unproven version named only by AI_AGENT", () => null, "startup", /Claude Code 0\.0\.1 on darwin\/arm64 .*--expect-version 0\.0\.1 --prepare-candidate/s, { AI_AGENT: "claude-code_0-0-1_harness" }],
+  ["an unproven version named only by AI_AGENT", () => null, "startup", /Claude Code 0\.0\.1 on darwin\/arm64 .*--expect-version 0\.0\.1 --local-receipt/s, { AI_AGENT: "claude-code_0-0-1_harness" }],
   ["an unproven AI_AGENT version behind a launcher symlink", (t) => versionLink(t, "2.1.308"), "startup", /Claude Code 0\.0\.1 /, { AI_AGENT: "claude-code_0-0-1_harness" }],
   ["a proven version named only by AI_AGENT", () => null, "startup", null, { AI_AGENT: "claude-code_2-1-308_harness" }],
   ["an AI_AGENT of another agent", () => null, "startup", null, { AI_AGENT: "codex_0-0-1" }],
@@ -886,6 +897,116 @@ for (const [label, setup, outcome, reason] of [
 // #5266: a write for another workspace refuses as before (#1916 binds a session
 // to the root it started with), but says so instead of only "certificate
 // missing"; the session's own workspace is unaffected.
+// #9416: a version that is not in the released list, admitted by a green proof
+// made on this machine. LOCAL is no released version.
+const LOCAL = "2.9.9";
+const manifestOf = (repo) => JSON.parse(fs.readFileSync(path.join(repo, "plugins/codex/scripts/lib/provider-receipts.json"), "utf8"));
+const proofsDir = (f) => path.join(f.env.HOME, ".codex-companion/provider-receipts");
+function localProof(f, change = {}, { file = (name) => name } = {}) {
+  const binary = path.join(f.root, "claude-binary");
+  fs.writeFileSync(binary, "the proven binary");
+  const bytes = JSON.stringify({ schema: "codex-companion-local-receipt-v1", provider: "claude-code", version: LOCAL, platform: "darwin", arch: "arm64",
+    receiptAdapter: "session-start-hook-success-v1", binarySha256: createHash("sha256").update("the proven binary").digest("hex"),
+    admissionCodeSha256: admissionCodeSha256(), proofScriptSha256: manifestOf(defaultRepo).proofScript.sha256, passed: true, checks: { startup: true, faults: true }, ...change });
+  fs.mkdirSync(proofsDir(f), { recursive: true });
+  const target = path.join(proofsDir(f), file(`claude-code-${LOCAL}-darwin-arm64-${createHash("sha256").update(bytes).digest("hex")}.json`));
+  fs.writeFileSync(target, bytes, { mode: 0o600 });
+  return { binary, target };
+}
+// One session of LOCAL: the hook under the given binary, then Claude's records.
+function localSession(f, spec, source = "startup") {
+  const r = f.runHook(spec, JSON.stringify(f.hookInput({ source })), { omit: true });
+  assert.equal(r.status, 0, r.stderr);
+  f.appendReceipt(r, { source, record: { version: LOCAL } });
+  fs.appendFileSync(f.transcript, JSON.stringify({ ...mergedRecord(f), version: LOCAL }) + "\n");
+  return JSON.parse(r.stdout);
+}
+const copiedRepo = (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "local-proof-repo-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.cpSync(path.join(defaultRepo, "plugins"), path.join(root, "plugins"), { recursive: true });
+  return root;
+};
+
+test("#9416: a green local proof admits its version, also over compact, resume and a worker's write", options, (t) => {
+  const f = fixture(t), { binary, target } = localProof(f);
+  f.env.AI_AGENT = "claude-code_2-9-9_harness";
+  const out = localSession(f, { binary });
+  assert.equal(Object.hasOwn(out, "systemMessage"), false, "a proven binary gives no notice");
+  assert.equal(f.consume({}, true).acquired, true);
+  assert.equal(f.consume().psCalls, 0);
+  assert.equal(f.activate("Stop").acquired, true);
+  localSession(f, { binary }, "compact");
+  assert.equal(f.consume().acquired, true);
+  localSession(f, { binary }, "resume");
+  assert.equal(f.consume().acquired, true);
+  fs.unlinkSync(target);
+  assert.equal(f.classify(), "definitive", "the proof is read again by every process");
+});
+
+const relabel = (target) => fs.writeFileSync(target, fs.readFileSync(target, "utf8").replace('"startup":true', '"startup":true '));
+for (const [label, setup, reason] of [
+  ["no local proof", () => ({}), /provider version unproven .*no proof in this plugin's provider-receipts\.json or on this machine/],
+  ["a red proof", (f) => localProof(f, { passed: false }), /provider version unproven .*not green/],
+  ["a proof with one red check", (f) => localProof(f, { checks: { startup: true, faults: false } }), /provider version unproven .*not green/],
+  ["a proof without checks", (f) => localProof(f, { checks: {} }), /provider version unproven .*not green/],
+  ["another admission code", (f) => localProof(f, { admissionCodeSha256: "0".repeat(64) }), /provider version unproven .*lapsed: the plugin's admission code changed/],
+  ["another proof script", (f) => localProof(f, { proofScriptSha256: "0".repeat(64) }), /provider version unproven .*lapsed: the released proof script/],
+  ["a file edited by hand", (f) => { const p = localProof(f); relabel(p.target); return p; }, /provider version unproven .*not what the proof run wrote/],
+  ["a file cut short", (f) => { const p = localProof(f); fs.truncateSync(p.target, 40); return p; }, /provider version unproven .*not what the proof run wrote/],
+  ["a proof renamed to this version", (f) => localProof(f, { version: "2.9.8" }), /provider version unproven .*malformed/],
+  ["a proof for another platform", (f) => localProof(f, { platform: "linux" }), /provider version unproven .*malformed/],
+  ["a file others can write", (f) => { const p = localProof(f); fs.chmodSync(p.target, 0o666); return p; }, /provider version unproven .*another user can write it/],
+  ["a symlink", (f) => { const p = localProof(f); fs.renameSync(p.target, path.join(f.root, "elsewhere")); fs.symlinkSync(path.join(f.root, "elsewhere"), p.target); return p; }, /provider version unproven .*refused: /],
+  ["another file name", (f) => localProof(f, {}, { file: (name) => `copy-${name}` }), /provider version unproven .*no proof in/],
+  ["another binary of the version", (f) => { const p = localProof(f); const other = path.join(f.root, "other"); fs.writeFileSync(other, "another binary"); return { binary: other }; }, /provider binary unproven .*for another binary/],
+  ["a binary the hook could not identify", (f) => { localProof(f); return {}; }, /provider binary unproven .*could not be identified/]
+]) {
+  test(`#9416: ${label} admits nothing and says why`, options, (t) => {
+    const f = fixture(t), { binary } = setup(f);
+    f.env.AI_AGENT = "claude-code_2-9-9_harness";
+    const out = localSession(f, binary ? { binary } : {});
+    assert.match(out.systemMessage, /Claude Code 2\.9\.9 .*--expect-version 2\.9\.9 --local-receipt/s);
+    assert.equal(f.consume().acquired, false);
+    assert.equal(f.activate("Stop").acquired, false);
+    assert.equal(f.classify(), "definitive");
+    assert.match(f.consume({}, "denied").error.message, reason);
+  });
+}
+
+test("#9416: a real change of the admission code lapses the proof", options, (t) => {
+  const root = copiedRepo(t);
+  const same = fixture(t, root), { binary } = localProof(same);
+  localSession(same, { binary });
+  assert.equal(same.consume().acquired, true, "the unchanged copy admits");
+  fs.appendFileSync(path.join(root, "plugins/codex/scripts/lib/state.mjs"), "\n// changed\n");
+  assert.equal(same.classify(), "definitive");
+  assert.match(same.consume({}, "denied").error.message, /lapsed: the plugin's admission code changed/);
+});
+
+test("#9416: resuming a session under another binary of the proven version refuses", options, (t) => {
+  const f = fixture(t), { binary } = localProof(f), other = path.join(f.root, "other");
+  fs.writeFileSync(other, "another binary");
+  localSession(f, { binary });
+  assert.equal(f.consume().acquired, true);
+  localSession(f, { binary: other }, "resume");
+  assert.equal(f.classify(), "definitive");
+});
+
+test("#9416: a broken local list leaves released versions alone, a broken manifest refuses local proofs too", options, (t) => {
+  const f = fixture(t);
+  fs.mkdirSync(path.dirname(proofsDir(f)), { recursive: true });
+  fs.writeFileSync(proofsDir(f), "a file, not a folder");
+  assert.equal(f.runHook().status, 0);
+  assert.equal(f.consume().acquired, true, "released version");
+  const root = copiedRepo(t);
+  const g = fixture(t, root), { binary } = localProof(g);
+  localSession(g, { binary });
+  assert.equal(g.consume().acquired, true);
+  fs.writeFileSync(path.join(root, "plugins/codex/scripts/lib/provider-receipts.json"), "{");
+  assert.equal(g.classify(), "definitive");
+});
+
 test("#5266: a write for another workspace names the session's own root and still refuses", options, (t) => {
   const f = prepared(t);
   const other = path.join(f.root, "other-workspace");

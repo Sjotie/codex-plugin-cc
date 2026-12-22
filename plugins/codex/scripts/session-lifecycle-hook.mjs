@@ -18,7 +18,7 @@ import {
 } from "./lib/broker-lifecycle.mjs";
 import { loadState, beginSessionStateLockStart, completeSessionStateLockStart, activateFixedHookAdmission, completeFixedSessionEndAdmission, resolveStateFile, STATE_LOCK_ADMISSION_ENV, updateJobRecord } from "./lib/state.mjs";
 import { TRANSCRIPT_PATH_ENV } from "./lib/claude-session-transfer.mjs";
-import { unprovenRunningVersionNotice } from "./lib/session-admission.mjs";
+import { runningBinaryForReceipt, unprovenRunningVersionNotice } from "./lib/session-admission.mjs";
 import { resolveWorkspaceRoot } from "./lib/workspace.mjs";
 
 export const SESSION_ID_ENV = "CODEX_COMPANION_SESSION_ID";
@@ -354,6 +354,7 @@ function handleSessionStart(input, started) {
   if (process.platform === "darwin") {
     // Compact keeps the capability C, so its envelope is the one Bash already
     // holds; every other source exports a new C. The attempt T is ready now.
+    const binarySha256 = runningBinaryForReceipt();
     const published = completeSessionStateLockStart(input.cwd, input.session_id, input, started);
     // Claude records this exact stdout with the observed child exit code.
     // Ready-state alone never authorizes a consumer before that receipt.
@@ -367,12 +368,12 @@ function handleSessionStart(input, started) {
     // of waiting, which is right: the notice only appears when it would
     // refuse anyway (unproven version or broken manifest).
     // Once per new capability: a compact keeps C and would only repeat it.
-    const notice = input.source === "compact" ? null : unprovenRunningVersionNotice();
+    const notice = input.source === "compact" ? null : unprovenRunningVersionNotice(binarySha256);
     const context = `Codex Companion session context refreshed at ${new Date().toISOString()}.`;
     process.stdout.write(`${JSON.stringify({ continue: true, suppressOutput: true,
       ...(notice ? { systemMessage: notice } : {}),
       hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: notice ? `${context}\n${notice}` : context },
-      codexStateLockAdmission: published.token })}\n`);
+      codexStateLockAdmission: { ...published.token, ...(binarySha256 ? { binarySha256 } : {}) } })}\n`);
     appendEnvVar("CLAUDE_CODE_SESSION_ID", process.env.CLAUDE_CODE_SESSION_ID);
     appendEnvVar(STATE_LOCK_ADMISSION_ENV, JSON.stringify(published.envelope));
   }
