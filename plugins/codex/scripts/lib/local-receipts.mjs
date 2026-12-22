@@ -121,7 +121,8 @@ export function fileSha256(fd) {
 // device and inode; ps gives the path it was started by, which can be a launcher
 // symlink that already points to a newer version. Null when it cannot be
 // established (the file was replaced, lsof refused): then nothing is admitted.
-export function runningClaudeBinarySha256(startPid = process.ppid) {
+// Also null for a file that needs no hash; needsHash gets its real path.
+export function runningClaudeBinarySha256(startPid = process.ppid, needsHash = () => true) {
   try {
     let pid = startPid;
     for (let step = 0; step < ANCESTORS_MAX && pid > 1; step += 1) {
@@ -129,6 +130,7 @@ export function runningClaudeBinarySha256(startPid = process.ppid) {
       const [, dev, ino, file] = /^ftxt\nD(0x[0-9a-f]+)\ni(\d+)\nn(\/.*)$/m.exec(out) ?? [];
       if (!file) return null;
       if (!SHELLS.has(path.basename(file))) {
+        if (!needsHash(file)) return null;
         const fd = fs.openSync(file, "r");
         try {
           const st = fs.fstatSync(fd, { bigint: true });

@@ -107,13 +107,14 @@ function requireProvenBinary(version, binarySha256) {
 
 // For the SessionStart hook: the hash of the running Claude binary, which the
 // hook's token carries into the receipt. Consumers never look at processes.
-// Only when a proof on this machine could need it, not for a released version:
-// it reads the whole binary.
+// It reads the whole binary, so only when a proof on this machine could need it
+// and not for a native install of a released version. That goes by the real path
+// of the running file: a Claude started from another Claude session inherits
+// that session's CLAUDE_CODE_EXECPATH and AI_AGENT (measured with 2.1.355).
 export function runningBinaryForReceipt() {
   try {
-    const version = namedRunningVersion();
-    if (version && releaseEntry(version)) return null;
-    return localProofs().receipts.some((r) => r.problem === null) ? runningClaudeBinarySha256() : null;
+    if (!localProofs().receipts.some((r) => r.problem === null)) return null;
+    return runningClaudeBinarySha256(process.ppid, (file) => !releaseEntry(path.basename(file)));
   } catch {
     return null; // a broken manifest refuses everything anyway
   }

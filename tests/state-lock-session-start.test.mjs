@@ -1003,13 +1003,18 @@ test("#9416: a compact that can no longer identify the binary says so instead of
 });
 
 test("#9416: a released version is not measured, also with a local proof of another version", options, (t) => {
-  const f = fixture(t), { binary } = localProof(f);
-  f.env.AI_AGENT = "claude-code_2-1-354_harness";
-  const r = f.runHook({ binary });
+  const f = fixture(t), { binary } = localProof(f), released = path.join(f.root, "2.1.354");
+  fs.copyFileSync(binary, released);
+  const r = f.runHook({ binary: released });
   assert.equal(Object.hasOwn(JSON.parse(r.stdout).codexStateLockAdmission, "binarySha256"), false);
   assert.equal(f.consume().acquired, true);
-  delete f.env.AI_AGENT;
-  assert.match(JSON.parse(f.runHook({ binary }).stdout).codexStateLockAdmission.binarySha256, /^[a-f0-9]{64}$/, "an unnamed version is measured");
+});
+
+test("#9416: a session started from another Claude session is admitted by its own binary, not by the inherited version", options, (t) => {
+  const f = fixture(t), { binary } = localProof(f);
+  Object.assign(f.env, { CLAUDE_CODE_EXECPATH: "/opt/claude/versions/2.1.354", AI_AGENT: "claude-code_2-1-354_harness" });
+  localSession(f, { binary });
+  assert.equal(f.consume().acquired, true);
 });
 
 test("#9416: a broken local list leaves released versions alone, a broken manifest refuses local proofs too", options, (t) => {
