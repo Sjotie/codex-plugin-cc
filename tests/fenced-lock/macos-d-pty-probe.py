@@ -782,7 +782,7 @@ def main():
                     raise RuntimeError("trust dialog: cursor is not on Yes; refusing to confirm")
                 term.send("\r")
                 trusted = True
-            if re.search(r"usage limit|rate limit|please log in|login required|reauthenticate", screen, re.I):
+            if re.search(r"usage limit|rate limit|please log in|login required|reauthenticate|run\s*/login|login\s*expired", screen, re.I):
                 raise RuntimeError(f"{label}: provider login/quota boundary")
             if term.exited():
                 raise RuntimeError(f"{label}: Claude exited")
