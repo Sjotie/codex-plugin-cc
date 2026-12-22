@@ -928,7 +928,7 @@ const copiedRepo = (t) => {
   return root;
 };
 
-test("#9416: a green local proof admits its version, also over compact, resume and a worker's write", options, (t) => {
+test("#9416: a green local proof admits its version, also over compact and resume", options, (t) => {
   const f = fixture(t), { binary, target } = localProof(f);
   f.env.AI_AGENT = "claude-code_2-9-9_harness";
   const out = localSession(f, { binary });
