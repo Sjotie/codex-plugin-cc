@@ -358,6 +358,8 @@ function handleSessionStart(input, started) {
     const published = completeSessionStateLockStart(input.cwd, input.session_id, input, started);
     // Claude records this exact stdout with the observed child exit code.
     // Ready-state alone never authorizes a consumer before that receipt.
+    // The binary hash goes before the ids: Claude passes stdout that was cut off
+    // to the model as plain text, and then less of an id is in it (#9416).
     // Written before the exports: if they fail, the failed receipt carries
     // this attempt's token, so waiting holders of C stop at once.
     // An unproven running version cannot be admitted later anyway; say so now
@@ -374,7 +376,7 @@ function handleSessionStart(input, started) {
     process.stdout.write(`${JSON.stringify({ continue: true, suppressOutput: true,
       ...(notice ? { systemMessage: notice } : {}),
       hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: notice ? `${context}\n${notice}` : context },
-      codexStateLockAdmission: { ...published.token, ...(binarySha256 ? { binarySha256 } : {}) } })}\n`);
+      codexStateLockAdmission: { ...(binarySha256 ? { binarySha256 } : {}), ...published.token } })}\n`);
     appendEnvVar("CLAUDE_CODE_SESSION_ID", process.env.CLAUDE_CODE_SESSION_ID);
     appendEnvVar(STATE_LOCK_ADMISSION_ENV, JSON.stringify(published.envelope));
   }
