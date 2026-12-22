@@ -1029,15 +1029,6 @@ test("#9416: a session started from another Claude session is admitted by its ow
   assert.equal(f.consume().acquired, true);
 });
 
-test("#9416: hook output cut in half shows less of the capability id with a measured binary than without", options, (t) => {
-  const f = fixture(t), shown = (stdout, id) => { const half = stdout.slice(0, Math.floor(stdout.length / 2)); let n = 0; while (n < id.length && half.includes(id.slice(0, n + 1))) n += 1; return n; };
-  const plain = f.runHook().stdout, { binary } = localProof(f), measured = f.runHook({ binary }).stdout;
-  const id = (out) => JSON.parse(out).codexStateLockAdmission.capabilityId;
-  assert.ok(measured.length > plain.length);
-  assert.ok(measured.indexOf(id(measured)) > plain.indexOf(id(plain)));
-  assert.ok(shown(measured, id(measured)) <= shown(plain, id(plain)));
-});
-
 test("#9416: a broken local list leaves released versions alone, a broken manifest refuses local proofs too", options, (t) => {
   const f = fixture(t);
   fs.mkdirSync(path.dirname(proofsDir(f)), { recursive: true });

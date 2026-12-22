@@ -91,7 +91,8 @@ uv run python tests/fenced-lock/macos-d-pty-probe.py --expect-version <version> 
   prints its path as `localReceipt`. Every Claude profile of this user shares
   that folder. Sessions started or resumed after it are admitted.
 - **Red** writes nothing. The version stays refused, and a person looks at
-  `failedChecks` and `failure`.
+  `failedChecks` and `failure`. It does not withdraw an earlier green receipt
+  for the same binary; remove that file by hand if the proof should not count.
 - The receipt is for exactly one binary (sha256). The `SessionStart` hook
   measures the running binary, and Claude records that hash with the hook's
   output, so another binary of the same version is refused.
