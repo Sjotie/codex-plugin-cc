@@ -1,0 +1,542 @@
+{
+ "ticket": 1916,
+ "kind": "native-provider-receipt-proof",
+ "provider": "claude-code",
+ "version": "2.1.354",
+ "platform": "darwin",
+ "arch": "arm64",
+ "receiptAdapter": "session-start-hook-success-v1",
+ "evidenceCommit": "7c66dca111d117456d7232513ec362eac29302a3",
+ "note": "Written by macos-d-pty-probe.py --prepare-candidate. Product and harness are the bytes of evidenceCommit plus the candidate manifest entry in the run's plugin copy, which differs from the committed one only in evidenceCommit, evidenceSummarySha256 and fixturesSha256 (placeholders during the run). Paths are <fixture> and <home>; ids are hashes only.",
+ "candidateManifestSha256": "dbdfced15696007384a0ec4080d599736e394560641538a3b8f519e8d8d8311c",
+ "summary": {
+  "root": "<fixture>",
+  "claudeVersion": "2.1.354 (Claude Code)",
+  "claudeBinarySha256": "249230c523fc20284f09e5f944511769cc4662a0e5799b37dbe545bd8d887618",
+  "arch": "arm64",
+  "repoHead": "7c66dca111d117456d7232513ec362eac29302a3",
+  "sourceHashes": {
+   "plugins/codex/.claude-plugin/plugin.json": "ef9c874a19c5a20567f2a3cbf122b6ed933f415c76bcc7ad079ab75d4a114481",
+   "plugins/codex/CHANGELOG.md": "fd1bd0ba5a766a745caf65069beb572d00035068204b57b2b5a08cda6791b818",
+   "plugins/codex/LICENSE": "e591c02a0b2ea7717d99e15bd51ea05d879bbf5a4452d66d15b51a7107d3821a",
+   "plugins/codex/NOTICE": "6728b3dff175efe673c1d6a402f5d9f548127a20960a6efdf9047dae1e36ecfb",
+   "plugins/codex/agents/codex-rescue.md": "100b3e21707c93ed7c12bed68fbc210e606df5949a860574ec00df0c416f9f50",
+   "plugins/codex/commands/adversarial-review.md": "6c6ec17b0dcc39c45541321f663aa1e856e7ad3a4f7343281bd98886ef40c2c6",
+   "plugins/codex/commands/cancel.md": "e01ce5fbed90f4e65e21b39052cc018f091ad9cb8756629483ef09d6d00fba20",
+   "plugins/codex/commands/rescue.md": "583d4e954d76cfe151da17ddf459dbc93f3d68f0fcd1463fc9a1aa40bb607ad1",
+   "plugins/codex/commands/result.md": "2d996b04f51c6618e76fa142524a0cdf42ccf04fb70cd65bdc74f237de00873d",
+   "plugins/codex/commands/review.md": "4e333e9172e5abca130f49b248b10d899743c959c43192ca20cfe535c7473cae",
+   "plugins/codex/commands/setup.md": "e2d2c2671d7ea86691687030d6f8f6f3f054445cec06207d874732a2c6e0d2fa",
+   "plugins/codex/commands/status.md": "56e9223f6dc2e165b53dd13a64aabfa10fb36cf68a28a3537867fa573be7774a",
+   "plugins/codex/commands/transfer.md": "ce2047c1d766bb371e96d24a8ff0eebdbc5be2e208b26cb0a7653c92b78db596",
+   "plugins/codex/commands/wait.md": "ca96f4ff4ab159a4a61711d78c4877d09c54e4e422e7c902c4df112e3f17ab06",
+   "plugins/codex/hooks/hooks.json": "05ec58b8aafb6e6fa0ef37382511324d046e82d97722c740b79a686fe6af6b96",
+   "plugins/codex/prompts/adversarial-review.md": "f3b28a6c4c7501fd03ebab228050ac53c552a8f43c8aa517e924cb348aaefe0f",
+   "plugins/codex/prompts/stop-review-gate.md": "3f38828d9c80aa5a156ba6d58fba4b88eb3eac49b2e2b4bc5a3453e0e43d2e04",
+   "plugins/codex/schemas/review-output.schema.json": "7acea366c7ca8deb86c6f3106676fe2a83bbc30840e9e8c0110cccb85bfdf476",
+   "plugins/codex/scripts/app-server-broker.mjs": "400d64f848face93905c56eee87998dd568e5093634164e913d239e9dd753ac7",
+   "plugins/codex/scripts/codex-companion.mjs": "46e6fe1a7dba60fa52f00f72b157a31987720ba2da50d572a4c290b85bf6ef00",
+   "plugins/codex/scripts/lib/app-policy.mjs": "5d0fd19ca7ddd85aa6089a740058f31c481a3a78ccb3f5c20ffe53cbb562137b",
+   "plugins/codex/scripts/lib/app-server-protocol.d.ts": "13be07f0af9fa59eb4c3b8b76b7bea206c8865e2e8e25e08097120e05f137c4d",
+   "plugins/codex/scripts/lib/app-server.mjs": "916dc576d30430bb52ea27159ba34d677325a6495123a69b48609e1d756b7070",
+   "plugins/codex/scripts/lib/args.mjs": "83277d6e544961a339609c54358cc2c9bd74c3153822ea0aeb0fa65dd83ceea7",
+   "plugins/codex/scripts/lib/broker-endpoint.mjs": "57a8ce4953859dfe6fcd89812e3219790b71b76ff70d8f196fefe3b971f0866b",
+   "plugins/codex/scripts/lib/broker-lifecycle.mjs": "3f763e4734aecb70df3e3cb74d06e57d1f85197617f226ee22e99f942c1c1fb0",
+   "plugins/codex/scripts/lib/broker-session-cleanup.mjs": "66f89fb4eeeeecd354b627b3a196722bfe531ae3d613cfd5b98c5b22c22d1aad",
+   "plugins/codex/scripts/lib/claude-session-transfer.mjs": "1e8980803c416357cfd7647bceac3a0da4749f19dbdde0bc5241dcbbcf25350a",
+   "plugins/codex/scripts/lib/codex.mjs": "89deb00182bb06231dd63bb2b631457d28d911452210fb5bc557547513039b8a",
+   "plugins/codex/scripts/lib/fenced-lock.mjs": "c21d02184edc4fd6a74fdefdd1efd0d5dde52e853bac8aa2adf45b28b8e4009b",
+   "plugins/codex/scripts/lib/fenced-lock.protocol-1": "a6c51a60de872adb0f219ae08c64703e05262792b5080e329fafd6b7edbe8470",
+   "plugins/codex/scripts/lib/fenced-lock.source.json": "41f425dfe785ebef0dbeaf834d48e0c5815475f96d120ecfff7846c039bd4bca",
+   "plugins/codex/scripts/lib/fs.mjs": "921cdff3269e1dae9b620c72d8c6959742d46048baba3a83fc6636d1de675dc7",
+   "plugins/codex/scripts/lib/git.mjs": "0f7489e662c952f7be2fa81d53cae2ec9eb15415dc58977a5e3c1bdb845f2114",
+   "plugins/codex/scripts/lib/job-control.mjs": "197b339a933369cec326abe7d78ecd6e11d9687d3fd18d0f3efbcf68f13dd4c1",
+   "plugins/codex/scripts/lib/job-status.mjs": "0d02b0a929f32caa21d4caa087a314c328a0c20a1e6e87ea43e6d823ef109e31",
+   "plugins/codex/scripts/lib/process.mjs": "40053f9a6ccf48a02f62d1f07a428745014447d4655c982cb5537465a584e422",
+   "plugins/codex/scripts/lib/prompts.mjs": "9b97876584a5e62b88a1761a8733160b79c19be21fbb39df88ff183c4785abad",
+   "plugins/codex/scripts/lib/provider-receipts.json": "dbdfced15696007384a0ec4080d599736e394560641538a3b8f519e8d8d8311c",
+   "plugins/codex/scripts/lib/render.mjs": "5f20dd040ffaa253fe9bbc000ad8adc4b52b7dd2eee3df22074379277d9d677a",
+   "plugins/codex/scripts/lib/seal-wait.mjs": "3238b258bc85ee4d9e8439c64fb90ff7522cc0636e1e40bed17922a30bbddd22",
+   "plugins/codex/scripts/lib/session-admission.mjs": "d6634e7e19ca1e5756047447e1b72c839e73b1b655691d1798951243d8015d53",
+   "plugins/codex/scripts/lib/state-lock-cli.mjs": "ffdd97cc7a5f592f4e24706b552b849f8897f0afa98d8a1d87663ac00bb6ab6f",
+   "plugins/codex/scripts/lib/state.mjs": "b3c0b26475e89b85116a46d642798327de57a3e2ce844be4f898688a913bb36d",
+   "plugins/codex/scripts/lib/stderr-writer.mjs": "6e7aa4bfec0d6706c24a385898e62fe37f51d3076df78f8ed156ebc24010643c",
+   "plugins/codex/scripts/lib/tracked-jobs.mjs": "542163c1e0565e6bb5e1aff308d17d4032aff1ace614699fb753bbde7fdf6081",
+   "plugins/codex/scripts/lib/workspace.mjs": "7dbdcb927818da4105f65dd0c826caa4dd1781b8050905f8f83f472ce4201e2e",
+   "plugins/codex/scripts/session-lifecycle-hook.mjs": "b87d7e0835343edeb6f895593dab463b9d7e3fdba648976f8f5923dc5eb72652",
+   "plugins/codex/scripts/stop-review-gate-hook.mjs": "8e4f28ec7a8ac211fed47ffc5d7e4fab4295dff83441f77d99d3a4523973da85",
+   "plugins/codex/skills/await-task/SKILL.md": "f33bb43160dbff79fbe8a20c59a89d57742858573249e6c5e9e6459dedd3afd7",
+   "plugins/codex/skills/codex-cli-runtime/SKILL.md": "6dd37b5ae6601c4809bc118d49a105a30dda3249864e204940adda826929f5e2",
+   "plugins/codex/skills/codex-result-handling/SKILL.md": "698f263298804318a9a25f7b285b2b406251a1f5dfdfd28159830bad494f5c65",
+   "plugins/codex/skills/gpt-5-4-prompting/SKILL.md": "48222490b629e0e5cf7372253b864cc03b7780ce7afeaab4129f3dd2efdbf5d9",
+   "plugins/codex/skills/gpt-5-4-prompting/references/codex-prompt-antipatterns.md": "ebf38d5d60244b0b80a35734d76a4c452abf96e9f1e4a4b8be78aa13a1ab2ab9",
+   "plugins/codex/skills/gpt-5-4-prompting/references/codex-prompt-recipes.md": "fcc000e51cb967731c1b667fe27d024b0c51158a0d5d692792b23e6b46172331",
+   "plugins/codex/skills/gpt-5-4-prompting/references/prompt-blocks.md": "9df47d9ac08c28c6ae302febc2b788cf6105ca18998a9649d7c8ccd816a047e9"
+  },
+  "harnessSha256": "a70585a55e38f48836cba2f2bcc3417f1887959dd45f133e3ea2b83a5925731d",
+  "autoWindow": 100000,
+  "phases": [
+   {
+    "phase": "after startup",
+    "probe": {
+     "at": 1797897514901,
+     "attempt": "fb6d2f0679037024",
+     "acquired": true,
+     "wrote": true,
+     "error": null,
+     "envelopeVersion": 3,
+     "capabilitySha": "a14833ccb8872c3f",
+     "sessionSha": "ab998a51816923be",
+     "transcriptPathSha": "6d465ab681f06c90"
+    }
+   },
+   {
+    "phase": "startup",
+    "sessionStart": {
+     "source": "startup",
+     "transcriptExistsAtExit": false,
+     "attemptSha": "93a8e249cc0c820e",
+     "capabilitySha": "a14833ccb8872c3f",
+     "hookExitCode": 0,
+     "receiptRecordedWithFirstTurn": true,
+     "receiptType": "hook_success",
+     "receiptExitCode": 0,
+     "receiptDurationMs": 1825,
+     "receiptVersion": "2.1.354"
+    }
+   },
+   {
+    "phase": "manual compact",
+    "sessionStart": {
+     "source": "compact",
+     "transcriptExistsAtExit": true,
+     "attemptSha": "7adbf808bf83efb8",
+     "capabilitySha": "a14833ccb8872c3f",
+     "hookExitCode": 0,
+     "latencyHookExitToReceiptMs": 122.5,
+     "receiptType": "hook_success",
+     "receiptExitCode": 0,
+     "receiptDurationMs": 105,
+     "receiptVersion": "2.1.354"
+    }
+   },
+   {
+    "phase": "after manual compact",
+    "probe": {
+     "at": 1797897530061,
+     "attempt": "fb7525fc83aec89d",
+     "acquired": true,
+     "wrote": true,
+     "error": null,
+     "envelopeVersion": 3,
+     "capabilitySha": "a14833ccb8872c3f",
+     "sessionSha": "ab998a51816923be",
+     "transcriptPathSha": "6d465ab681f06c90"
+    }
+   },
+   {
+    "phase": "auto compact",
+    "fills": 45,
+    "sessionStart": {
+     "source": "compact",
+     "transcriptExistsAtExit": true,
+     "attemptSha": "f7441cf364a15cb6",
+     "capabilitySha": "a14833ccb8872c3f",
+     "hookExitCode": 0,
+     "latencyHookExitToReceiptMs": 182.3,
+     "receiptType": "hook_success",
+     "receiptExitCode": 0,
+     "receiptDurationMs": 122,
+     "receiptVersion": "2.1.354"
+    }
+   },
+   {
+    "phase": "after auto compact",
+    "probe": {
+     "at": 1797897674812,
+     "attempt": "0e62ac489af3c90a",
+     "acquired": true,
+     "wrote": true,
+     "error": null,
+     "envelopeVersion": 3,
+     "capabilitySha": "a14833ccb8872c3f",
+     "sessionSha": "ab998a51816923be",
+     "transcriptPathSha": "6d465ab681f06c90"
+    }
+   },
+   {
+    "phase": "after clear",
+    "probe": {
+     "at": 1797897678593,
+     "attempt": "b9383d3cc78d4228",
+     "acquired": true,
+     "wrote": true,
+     "error": null,
+     "envelopeVersion": 3,
+     "capabilitySha": "d0e88acff2d2a8b4",
+     "sessionSha": "05216c2557de39b4",
+     "transcriptPathSha": "5cae48ed5b906f23"
+    }
+   },
+   {
+    "phase": "clear",
+    "sessionStart": {
+     "source": "clear",
+     "transcriptExistsAtExit": false,
+     "attemptSha": "202396e42b3132ae",
+     "capabilitySha": "d0e88acff2d2a8b4",
+     "hookExitCode": 0,
+     "receiptRecordedWithFirstTurn": true,
+     "receiptType": "hook_success",
+     "receiptExitCode": 0,
+     "receiptDurationMs": 98,
+     "receiptVersion": "2.1.354"
+    }
+   },
+   {
+    "phase": "after resume",
+    "probe": {
+     "at": 1797897684424,
+     "attempt": "e3e9ae538fbfc04e",
+     "acquired": true,
+     "wrote": true,
+     "error": null,
+     "envelopeVersion": 3,
+     "capabilitySha": "55e39808a7a45c1a",
+     "sessionSha": "05216c2557de39b4",
+     "transcriptPathSha": "5cae48ed5b906f23"
+    }
+   },
+   {
+    "phase": "resume",
+    "sessionStart": {
+     "source": "resume",
+     "transcriptExistsAtExit": true,
+     "attemptSha": "af7e6c006bd29a2c",
+     "capabilitySha": "55e39808a7a45c1a",
+     "hookExitCode": 0,
+     "receiptRecordedWithFirstTurn": true,
+     "receiptType": "hook_success",
+     "receiptExitCode": 0,
+     "receiptDurationMs": 429,
+     "receiptVersion": "2.1.354"
+    }
+   },
+   {
+    "phase": "fault exit-one",
+    "probe": {
+     "at": 1797897693496,
+     "attempt": "428cf0627631ab1c",
+     "acquired": false,
+     "wrote": false,
+     "error": {
+      "code": "ESTATELOCKREFUSED",
+      "reason": "admission refused (Session admission refused: latest provider receipt not proven)"
+     },
+     "envelopeVersion": 3,
+     "capabilitySha": "3a0fb234d9965163",
+     "sessionSha": "8c026f8ad0f86f69",
+     "transcriptPathSha": "8c3626db111896cf"
+    }
+   },
+   {
+    "phase": "fault exit-one",
+    "probe": {
+     "at": 1797897693496,
+     "attempt": "428cf0627631ab1c",
+     "acquired": false,
+     "wrote": false,
+     "error": {
+      "code": "ESTATELOCKREFUSED",
+      "reason": "admission refused (Session admission refused: latest provider receipt not proven)"
+     },
+     "envelopeVersion": 3,
+     "capabilitySha": "3a0fb234d9965163",
+     "sessionSha": "8c026f8ad0f86f69",
+     "transcriptPathSha": "8c3626db111896cf"
+    },
+    "recordedReceipts": [
+     {
+      "type": "hook_success",
+      "exitCode": 1,
+      "hookName": "SessionStart:startup",
+      "version": "2.1.354",
+      "stdoutParsed": true,
+      "stdoutHasToken": true
+     }
+    ]
+   },
+   {
+    "phase": "fault killed",
+    "probe": {
+     "at": 1797897702710,
+     "attempt": "11022e01c64bb723",
+     "acquired": false,
+     "wrote": false,
+     "error": {
+      "code": "ESTATELOCKREFUSED",
+      "reason": "admission refused (Session admission refused: latest provider receipt not proven)"
+     },
+     "envelopeVersion": 3,
+     "capabilitySha": "db2380d7b64a0676",
+     "sessionSha": "1ee2b7d8bc52ffb4",
+     "transcriptPathSha": "c33385f01147a134"
+    }
+   },
+   {
+    "phase": "fault killed",
+    "probe": {
+     "at": 1797897702710,
+     "attempt": "11022e01c64bb723",
+     "acquired": false,
+     "wrote": false,
+     "error": {
+      "code": "ESTATELOCKREFUSED",
+      "reason": "admission refused (Session admission refused: latest provider receipt not proven)"
+     },
+     "envelopeVersion": 3,
+     "capabilitySha": "db2380d7b64a0676",
+     "sessionSha": "1ee2b7d8bc52ffb4",
+     "transcriptPathSha": "c33385f01147a134"
+    },
+    "recordedReceipts": [
+     {
+      "type": "hook_success",
+      "exitCode": 1,
+      "hookName": "SessionStart:startup",
+      "version": "2.1.354",
+      "stdoutParsed": true,
+      "stdoutHasToken": true
+     }
+    ]
+   },
+   {
+    "phase": "fault partial",
+    "probe": {
+     "at": 1797897710261,
+     "attempt": "e34dd885bb69693b",
+     "acquired": false,
+     "wrote": false,
+     "error": {
+      "code": "ESTATELOCKREFUSED",
+      "reason": "admission refused (Session admission refused: provider receipt token mismatch)"
+     },
+     "envelopeVersion": 3,
+     "capabilitySha": "717eed6d881b427b",
+     "sessionSha": "3faa47914ffee9fc",
+     "transcriptPathSha": "a22b15d0fd7ec750"
+    }
+   },
+   {
+    "phase": "fault partial",
+    "probe": {
+     "at": 1797897710261,
+     "attempt": "e34dd885bb69693b",
+     "acquired": false,
+     "wrote": false,
+     "error": {
+      "code": "ESTATELOCKREFUSED",
+      "reason": "admission refused (Session admission refused: provider receipt token mismatch)"
+     },
+     "envelopeVersion": 3,
+     "capabilitySha": "717eed6d881b427b",
+     "sessionSha": "3faa47914ffee9fc",
+     "transcriptPathSha": "a22b15d0fd7ec750"
+    },
+    "recordedReceipts": [
+     {
+      "type": "hook_success",
+      "exitCode": 0,
+      "hookName": "SessionStart:startup",
+      "version": "2.1.354",
+      "stdoutParsed": false,
+      "stdoutHasToken": false
+     }
+    ]
+   }
+  ],
+  "checks": {
+   "startupProbeAdmitted": true,
+   "manualCompactKeepsC": true,
+   "bashAfterManualCompactAdmitted": true,
+   "autoCompactObserved": true,
+   "autoCompactKeepsC": true,
+   "bashAfterAutoCompactAdmitted": true,
+   "bashKeptOneEnvelope": true,
+   "workerPublishedOverCompact": true,
+   "workerLogKeptResult": true,
+   "stopHooksSucceeded": true,
+   "sessionEndSucceeded": true,
+   "clearEndedOldSession": true,
+   "bashAfterClearAdmitted": true,
+   "clearNewCapability": true,
+   "bashAfterResumeAdmitted": true,
+   "resumeNewCapability": true,
+   "exitOneRefused": true,
+   "killedRefused": true,
+   "partialRefused": true,
+   "faultReceiptsRecorded": true,
+   "receiptVersionProven": true,
+   "receiptFieldsPresent": true,
+   "noProofInModelInput": true,
+   "contextMergedWithOtherHook": true,
+   "probeFilesAttributed": true,
+   "autoWindowUsed": true
+  },
+  "transcriptPathShas": [
+   "6d465ab681f06c90",
+   "5cae48ed5b906f23",
+   "8c3626db111896cf",
+   "c33385f01147a134",
+   "a22b15d0fd7ec750"
+  ],
+  "autoCompactAttempt": {
+   "fills": 45,
+   "observed": true,
+   "window": 100000
+  },
+  "worker": {
+   "startedAt": 1797897517816,
+   "jobId": "d-worker-1797897517816",
+   "published": true,
+   "error": null,
+   "releasedAt": 1797897669387,
+   "finishedAt": 1797897669592,
+   "storedStatus": "completed",
+   "storedRendered": true,
+   "logHasResult": true
+  },
+  "faults": {
+   "exit-one": {
+    "probe": {
+     "at": 1797897693496,
+     "attempt": "428cf0627631ab1c",
+     "acquired": false,
+     "wrote": false,
+     "error": {
+      "code": "ESTATELOCKREFUSED",
+      "reason": "admission refused (Session admission refused: latest provider receipt not proven)"
+     },
+     "envelopeVersion": 3,
+     "capabilitySha": "3a0fb234d9965163",
+     "sessionSha": "8c026f8ad0f86f69",
+     "transcriptPathSha": "8c3626db111896cf"
+    },
+    "recordedReceipts": [
+     {
+      "type": "hook_success",
+      "exitCode": 1,
+      "hookName": "SessionStart:startup",
+      "version": "2.1.354",
+      "stdoutParsed": true,
+      "stdoutHasToken": true
+     }
+    ]
+   },
+   "killed": {
+    "probe": {
+     "at": 1797897702710,
+     "attempt": "11022e01c64bb723",
+     "acquired": false,
+     "wrote": false,
+     "error": {
+      "code": "ESTATELOCKREFUSED",
+      "reason": "admission refused (Session admission refused: latest provider receipt not proven)"
+     },
+     "envelopeVersion": 3,
+     "capabilitySha": "db2380d7b64a0676",
+     "sessionSha": "1ee2b7d8bc52ffb4",
+     "transcriptPathSha": "c33385f01147a134"
+    },
+    "recordedReceipts": [
+     {
+      "type": "hook_success",
+      "exitCode": 1,
+      "hookName": "SessionStart:startup",
+      "version": "2.1.354",
+      "stdoutParsed": true,
+      "stdoutHasToken": true
+     }
+    ]
+   },
+   "partial": {
+    "probe": {
+     "at": 1797897710261,
+     "attempt": "e34dd885bb69693b",
+     "acquired": false,
+     "wrote": false,
+     "error": {
+      "code": "ESTATELOCKREFUSED",
+      "reason": "admission refused (Session admission refused: provider receipt token mismatch)"
+     },
+     "envelopeVersion": 3,
+     "capabilitySha": "717eed6d881b427b",
+     "sessionSha": "3faa47914ffee9fc",
+     "transcriptPathSha": "a22b15d0fd7ec750"
+    },
+    "recordedReceipts": [
+     {
+      "type": "hook_success",
+      "exitCode": 0,
+      "hookName": "SessionStart:startup",
+      "version": "2.1.354",
+      "stdoutParsed": false,
+      "stdoutHasToken": false
+     }
+    ]
+   }
+  },
+  "proofLeaks": 0,
+  "faultSessionHooks": [
+   {
+    "event": "Stop",
+    "code": 0
+   },
+   {
+    "event": "SessionEnd",
+    "code": 1
+   },
+   {
+    "event": "Stop",
+    "code": 0
+   },
+   {
+    "event": "SessionEnd",
+    "code": 1
+   },
+   {
+    "event": "Stop",
+    "code": 0
+   },
+   {
+    "event": "SessionEnd",
+    "code": 1
+   }
+  ],
+  "contextRecordLengths": [
+   {
+    "transcriptSha": "6d465ab681f06c90",
+    "contextLengths": [
+     2,
+     2,
+     2
+    ],
+    "mergedOursAndOther": 3
+   },
+   {
+    "transcriptSha": "5cae48ed5b906f23",
+    "contextLengths": [
+     2,
+     1
+    ],
+    "mergedOursAndOther": 1
+   }
+  ],
+  "latencyMs": {
+   "manual compact": 122.5,
+   "auto compact": 182.3
+  },
+  "passed": true,
+  "ownClaudeStopped": true
+ }
+}
