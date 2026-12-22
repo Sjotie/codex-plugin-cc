@@ -36,9 +36,10 @@ session, state root, fence, authority database and seal record; missing or
 changed evidence refuses writes. The shared `MACOS_SCAN_PROVEN` stays `false`:
 only this hook route performs process proof. See the release checklist for
 native coverage; this candidate is not permission to publish or install it.
-On macOS this candidate accepts only the Claude Code versions listed with
+On macOS this candidate accepts the Claude Code versions listed with
 their proof in `plugins/codex/scripts/lib/provider-receipts.json` (now
-**2.1.301, 2.1.308, 2.1.321, 2.1.328, 2.1.332 and 2.1.354 on darwin/arm64**): another version, platform or process
+**2.1.301, 2.1.308, 2.1.321, 2.1.328, 2.1.332 and 2.1.354 on darwin/arm64**), and binaries
+[proven on the machine itself](#a-new-claude-code-version-on-macos): another version, platform or process
 architecture refuses with `provider version unproven`, definitively, also
 when the latest record is a context or failure record of that version. One
 exception keeps its earlier class: a failure of this plugin's own hook without
@@ -49,13 +50,7 @@ user (`systemMessage`) and to the agent (one context line), with the route
 below; this warning grants nothing. The version comes from a native install's
 `.../versions/<version>` path, otherwise from `AI_AGENT`
 (`claude-code_2-1-321_…`), which Claude sets from its own version; in
-stream-json mode, as Factory runs Claude, a hook gets only the latter. A new
-version gets its own entry only after a green native run on the Mac of
-`uv run python tests/fenced-lock/macos-d-pty-probe.py --expect-version <version> --prepare-candidate`,
-which adds the candidate entry with the measured binary hash for the run and,
-only when every check is green, writes the measured record shapes, the
-sanitized evidence and the completed entry (see the harness for the
-`factory-job` form). Stop and SessionEnd
+stream-json mode, as Factory runs Claude, a hook gets only the latter. Stop and SessionEnd
 recover only the current session capability from the same authority, with a
 fresh check of Claude's successful SessionStart receipt. A seal alone grants
 nothing.
@@ -80,6 +75,47 @@ records why the generation design failed after compact. **Native release gate
 remains open:** D is built and unit-tested on Linux; the native macOS PTY
 proof (`tests/fenced-lock/macos-d-pty-probe.py`) has not run yet. See the
 [transport evidence](docs/releases/sjotie.23-session-transport.md).
+
+## A new Claude Code version on macOS
+
+A Claude Code version that this release does not list needs one green run of
+the native receipt proof on the machine that will use it (about four minutes,
+one short Claude session). No plugin release is needed:
+
+```bash
+# in a clean checkout of the installed release, for example the marketplace checkout
+uv run python tests/fenced-lock/macos-d-pty-probe.py --expect-version <version> --local-receipt --claude <path>
+```
+
+- **Green** writes one file to `~/.codex-companion/provider-receipts/` and
+  prints its path as `localReceipt`. Every Claude profile of this user shares
+  that folder. Sessions started or resumed after it are admitted.
+- **Red** writes nothing. The version stays refused, and a person looks at
+  `failedChecks` and `failure`.
+- The receipt is for exactly one binary (sha256). The `SessionStart` hook
+  measures the running binary, and Claude records that hash with the hook's
+  output, so another binary of the same version is refused.
+- It lapses when the plugin's admission code changes (the files in
+  `ADMISSION_CODE`, `plugins/codex/scripts/lib/local-receipts.mjs`) or when a
+  release brings another proof script. Then run the proof again.
+- The file name carries the hash of its content: an edited, cut or renamed file
+  counts for nothing. There is no signature, since a key would be readable by
+  the same user; this guards against mistakes, not against forgery by someone
+  who already runs as you.
+- A missing, unreadable or broken list never affects the released versions.
+
+Ask what the installed plugin says about a binary (exit 0 admitted, 1 not
+admitted, 2 could not check):
+
+```bash
+node <installed plugin>/scripts/provider-receipt.mjs check --claude <path>
+```
+
+The proof script itself only counts as released: `proofScript` in
+`provider-receipts.json` holds its sha256, and a changed script needs a review
+and a plugin release first. To list a version for every machine instead, run it
+with `--prepare-candidate` and send the three files it writes to review (see
+the harness).
 
 ## Install
 

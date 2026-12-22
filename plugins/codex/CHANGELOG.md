@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.7-sjotie.40 (fork, Factory #9416; 2026-12-22)
+
+- A Claude Code version that this release does not list can be proven on the machine itself, without a
+  plugin release: a fully green `tests/fenced-lock/macos-d-pty-probe.py --local-receipt` writes one file
+  to `~/.codex-companion/provider-receipts/`, and the plugin then admits exactly that binary. The
+  `SessionStart` hook measures the running binary (only when such a proof exists) and puts its sha256 in
+  the output Claude records; consumers still never look at processes. A red run writes nothing. A receipt
+  counts for nothing when its content no longer matches its file name, and lapses when the admission
+  code (`ADMISSION_CODE` in `local-receipts.mjs`) or the released proof script changes. Released
+  versions keep going by `provider-receipts.json` alone.
+- `scripts/provider-receipt.mjs check --claude <path>` says, by the same code, whether the plugin admits
+  a binary, by which list and why not.
+- The refusal and the SessionStart notice name the reason and the local proof as the way out.
+- The proof script runs Claude with the auto-updater off (#9458) and is bound to the release by its
+  sha256 (`proofScript` in `provider-receipts.json`).
+
 ## 1.0.7-sjotie.39 (fork, Factory #9348; 2026-12-22)
 
 - Claude Code 2.1.354 darwin/arm64 is a proven provider version: native receipt proof on that exact
