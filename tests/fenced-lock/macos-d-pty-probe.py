@@ -608,7 +608,7 @@ def main():
 
     assert sys.platform == "darwin", "native macOS only"
     assert platform.machine() == "arm64", "the receipt manifest proves darwin/arm64 only"
-    version = subprocess.run([args.claude, "--version"], capture_output=True, text=True).stdout.strip()
+    version = subprocess.run([args.claude, "--version"], capture_output=True, text=True, env={**os.environ, "DISABLE_AUTOUPDATER": "1"}).stdout.strip()
     assert version.split(" ")[0] == expected, f"Claude Code {expected} required, found {version!r}"
     claude_bin = os.path.realpath(shutil.which(args.claude) or args.claude)
     # The product admits only manifest versions, so the entry under test must

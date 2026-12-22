@@ -367,8 +367,9 @@ function handleSessionStart(input, started) {
     // (measured on 2.1.308); the receipt check then refuses at once instead
     // of waiting, which is right: the notice only appears when it would
     // refuse anyway (unproven version or broken manifest).
-    // Once per new capability: a compact keeps C and would only repeat it.
-    const notice = input.source === "compact" ? null : unprovenRunningVersionNotice(binarySha256);
+    // Once per new capability: a compact keeps C and would only repeat it,
+    // unless a proof on this machine no longer matches the running binary.
+    const notice = unprovenRunningVersionNotice(binarySha256, { compact: input.source === "compact" });
     const context = `Codex Companion session context refreshed at ${new Date().toISOString()}.`;
     process.stdout.write(`${JSON.stringify({ continue: true, suppressOutput: true,
       ...(notice ? { systemMessage: notice } : {}),

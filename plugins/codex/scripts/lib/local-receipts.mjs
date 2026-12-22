@@ -23,6 +23,8 @@ const HEX64 = /^[a-f0-9]{64}$/;
 const FILE_NAME = /^claude-code-(\d+\.\d+\.\d+)-([a-z0-9]+)-([a-z0-9]+)-([a-f0-9]{64})\.json$/;
 const SHELLS = new Set(["sh", "bash", "zsh", "dash"]);
 const ANCESTORS_MAX = 4;
+// Without a UTF-8 locale lsof prints a non-ASCII path as \\x escapes.
+const query = (bin, args) => execFileSync(bin, args, { encoding: "utf8", timeout: 5000, env: { ...process.env, LC_ALL: "en_US.UTF-8" } });
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 
 // What decides on admission: the lock, the state module and everything they
@@ -123,7 +125,7 @@ export function runningClaudeBinarySha256(startPid = process.ppid) {
   try {
     let pid = startPid;
     for (let step = 0; step < ANCESTORS_MAX && pid > 1; step += 1) {
-      const out = execFileSync("/usr/sbin/lsof", ["-nP", "-a", "-p", String(pid), "-d", "txt", "-F", "fDin"], { encoding: "utf8" });
+      const out = query("/usr/sbin/lsof", ["-nP", "-a", "-p", String(pid), "-d", "txt", "-F", "fDin"]);
       const [, dev, ino, file] = /^ftxt\nD(0x[0-9a-f]+)\ni(\d+)\nn(\/.*)$/m.exec(out) ?? [];
       if (!file) return null;
       if (!SHELLS.has(path.basename(file))) {
@@ -135,7 +137,7 @@ export function runningClaudeBinarySha256(startPid = process.ppid) {
           fs.closeSync(fd);
         }
       }
-      pid = Number(execFileSync("/bin/ps", ["-p", String(pid), "-o", "ppid="], { encoding: "utf8" }).trim());
+      pid = Number(query("/bin/ps", ["-p", String(pid), "-o", "ppid="]).trim());
     }
   } catch {
     // Unknown binary; the caller refuses.

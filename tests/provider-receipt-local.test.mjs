@@ -4,13 +4,13 @@
 // a local proof, end to end: tests/state-lock-session-start.test.mjs (#9416).
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { ADMISSION_CODE, admissionCodeSha256, readLocalReceipts } from "../plugins/codex/scripts/lib/local-receipts.mjs";
+import { ADMISSION_CODE, admissionCodeSha256, readLocalReceipts, runningClaudeBinarySha256 } from "../plugins/codex/scripts/lib/local-receipts.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const plugin = path.join(repo, "plugins/codex");
@@ -117,4 +117,17 @@ test("the running binary is the first ancestor that is not a shell, by its real 
   assert.equal(spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", env }).stdout, expected);
   // The trailing command keeps the shell between the two processes.
   assert.equal(spawnSync("/bin/sh", ["-c", '"$NODE" --input-type=module -e "$CODE"; true'], { encoding: "utf8", env }).stdout, expected);
+});
+
+test("a running binary under a non-ASCII path is identified without a UTF-8 locale", mac, async (t) => {
+  const dir = path.join(temp(t), "José"), binary = path.join(dir, "claude"), saved = { LANG: process.env.LANG, LC_ALL: process.env.LC_ALL };
+  fs.mkdirSync(dir);
+  fs.copyFileSync("/bin/sleep", binary);
+  fs.chmodSync(binary, 0o755);
+  const child = spawn(binary, ["60"], { stdio: "ignore" });
+  t.after(() => { child.kill(); for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+  await new Promise((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
+  delete process.env.LANG;
+  process.env.LC_ALL = "C";
+  assert.equal(runningClaudeBinarySha256(child.pid), sha(fs.readFileSync(binary)));
 });

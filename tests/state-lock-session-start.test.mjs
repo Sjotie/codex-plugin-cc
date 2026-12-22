@@ -993,6 +993,25 @@ test("#9416: resuming a session under another binary of the proven version refus
   assert.equal(f.classify(), "definitive");
 });
 
+test("#9416: a compact that can no longer identify the binary says so instead of refusing in silence", options, (t) => {
+  const f = fixture(t), { binary } = localProof(f);
+  f.env.AI_AGENT = "claude-code_2-9-9_harness";
+  assert.equal(Object.hasOwn(localSession(f, { binary }), "systemMessage"), false);
+  const out = localSession(f, {}, "compact");
+  assert.match(out.systemMessage, /Claude Code 2\.9\.9 .*could not be identified/s);
+  assert.equal(f.classify(), "definitive");
+});
+
+test("#9416: a released version is not measured, also with a local proof of another version", options, (t) => {
+  const f = fixture(t), { binary } = localProof(f);
+  f.env.AI_AGENT = "claude-code_2-1-354_harness";
+  const r = f.runHook({ binary });
+  assert.equal(Object.hasOwn(JSON.parse(r.stdout).codexStateLockAdmission, "binarySha256"), false);
+  assert.equal(f.consume().acquired, true);
+  delete f.env.AI_AGENT;
+  assert.match(JSON.parse(f.runHook({ binary }).stdout).codexStateLockAdmission.binarySha256, /^[a-f0-9]{64}$/, "an unnamed version is measured");
+});
+
 test("#9416: a broken local list leaves released versions alone, a broken manifest refuses local proofs too", options, (t) => {
   const f = fixture(t);
   fs.mkdirSync(path.dirname(proofsDir(f)), { recursive: true });

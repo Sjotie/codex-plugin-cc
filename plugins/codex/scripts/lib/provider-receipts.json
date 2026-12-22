@@ -2,7 +2,7 @@
   "schema": "codex-companion-provider-receipts-v1",
   "proofScript": {
     "path": "tests/fenced-lock/macos-d-pty-probe.py",
-    "sha256": "560be88d8400cb4075ccd6d7a55df4a7da048ea5edf74a2ff70ceff57d296ae4"
+    "sha256": "22cc6d7808a415c05f4e0f4b13c61f581845f86b23bb4972b58205a61cb6a2a8"
   },
   "note": "Provider versions whose SessionStart receipt is proven, as reviewed data (#1916). An entry is evidence metadata: the authority row, the base certificate and the live receipt still decide. Add a version only with its own proof (startup/resume/manual+auto compact, Stop/End/clear, completion exit-one/crash/partial, all required fields, no proof in model input). No ranges or wildcards.",
   "entries": [

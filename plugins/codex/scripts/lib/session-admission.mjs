@@ -79,7 +79,7 @@ export function providerAdmission(version, binarySha256) {
   const match = binarySha256 === undefined ? valid[0] : valid.find((r) => r.binarySha256 === binarySha256);
   if (match) return { admitted: true, by: "local", reason: `proven on this machine: ${match.file}` };
   let reason = "no proof in this plugin's provider-receipts.json or on this machine";
-  if (valid.length) reason = binarySha256 ? "the proof on this machine is for another binary of this version" : "the running binary could not be identified, so its proof on this machine cannot be matched";
+  if (valid.length) reason = binarySha256 ? "the proof on this machine is for another binary of this version" : "the running binary could not be identified, so its proof on this machine cannot be matched; resuming the session identifies it again";
   else if (mine.length) reason = mine.map((r) => `${r.file} ${r.problem}`).join("; ");
   else if (unreadable) reason = unreadable;
   return { admitted: false, by: null, reason };
@@ -107,17 +107,20 @@ function requireProvenBinary(version, binarySha256) {
 
 // For the SessionStart hook: the hash of the running Claude binary, which the
 // hook's token carries into the receipt. Consumers never look at processes.
-// Only when a proof on this machine could need it; it reads the whole binary.
+// Only when a proof on this machine could need it, not for a released version:
+// it reads the whole binary.
 export function runningBinaryForReceipt() {
   try {
+    const version = namedRunningVersion();
+    if (version && releaseEntry(version)) return null;
     return localProofs().receipts.some((r) => r.problem === null) ? runningClaudeBinarySha256() : null;
   } catch {
     return null; // a broken manifest refuses everything anyway
   }
 }
 
-// Early visibility only, never admission: the receipt in the transcript stays
-// the authority. A native install runs `.../versions/<version>` itself; a
+// The version the running Claude names itself; a hint, the receipt in the
+// transcript stays the authority. A native install runs `.../versions/<version>` itself; a
 // symlink is not followed, because the launcher's target can be a newer binary
 // than the one running, and a notice here makes the receipt check refuse at
 // once. Any other executable gives no version and so no notice.
@@ -125,21 +128,28 @@ export function runningBinaryForReceipt() {
 // CLAUDE_CODE_EXECPATH (2.1.308 and 2.1.321, measured in #5266), but AI_AGENT
 // (claude-code_2-1-321_harness), set from the version the running process
 // reports itself; that is the fallback.
-// Returns null when the running version is proven or unknown, otherwise a text
-// naming what refuses and the route to a fix.
+function namedRunningVersion() {
+  const fromAgent = /^claude-code_(\d+)-(\d+)-(\d+)(?:_|$)/.exec(process.env.AI_AGENT ?? "");
+  return /^\d+\.\d+\.\d+$/.exec(path.basename(process.env.CLAUDE_CODE_EXECPATH ?? ""))?.[0] ?? (fromAgent ? fromAgent.slice(1, 4).join(".") : undefined);
+}
+
+// Early visibility only, never admission. Returns null when the running version
+// is proven or unknown, otherwise a text naming what refuses and the route to a fix.
 // binarySha256: what runningBinaryForReceipt found, for a version proven on this machine.
-export function unprovenRunningVersionNotice(binarySha256 = null, execPath = process.env.CLAUDE_CODE_EXECPATH, agent = process.env.AI_AGENT) {
-  const fromAgent = /^claude-code_(\d+)-(\d+)-(\d+)(?:_|$)/.exec(agent ?? "");
-  const version = /^\d+\.\d+\.\d+$/.exec(path.basename(execPath ?? ""))?.[0] ?? (fromAgent ? fromAgent.slice(1, 4).join(".") : undefined);
+// compact: the start of this session already named an unproven version; only a
+// proof on this machine that held then and no longer matches is news.
+export function unprovenRunningVersionNotice(binarySha256 = null, { compact = false } = {}) {
+  const version = namedRunningVersion();
   if (!version) return null;
   const refuses = "so every Codex state write here (rescue, review, setup, job updates) refuses with 'admission refused'. Retrying does not help.";
   let elsewhere, why;
   try {
     const admission = providerAdmission(version, binarySha256);
-    if (admission.admitted) return null;
+    if (admission.admitted || (compact && !providerVersionProven(version))) return null;
     why = admission.reason;
     elsewhere = provenEntries().filter((e) => e.version === version).map((e) => `${e.platform}/${e.arch}`);
   } catch {
+    if (compact) return null;
     return `Codex Companion: this plugin's provider-receipts.json is missing or malformed, ${refuses} ` +
       "Reinstall or update the plugin; the manifest is reviewed data and is not repaired here.";
   }
