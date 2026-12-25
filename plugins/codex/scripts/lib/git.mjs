@@ -75,9 +75,17 @@ function buildBranchComparison(cwd, baseRef) {
   };
 }
 
-export function ensureGitRepository(cwd) {
-  const result = git(cwd, ["rev-parse", "--show-toplevel"]);
+/**
+ * timeoutMs: give up on git after this long (default: never), with code ETIMEDOUT.
+ * @param {string} cwd
+ * @param {{ timeoutMs?: number }} [options]
+ */
+export function ensureGitRepository(cwd, { timeoutMs } = {}) {
+  const result = git(cwd, ["rev-parse", "--show-toplevel"], { timeout: timeoutMs, killSignal: "SIGKILL" });
   const errorCode = result.error && "code" in result.error ? result.error.code : null;
+  if (errorCode === "ETIMEDOUT") {
+    throw Object.assign(new Error(`git rev-parse gave no answer within ${timeoutMs} ms`), { code: "ETIMEDOUT" });
+  }
   if (errorCode === "ENOENT") {
     throw new Error("git is not installed. Install Git and retry.");
   }

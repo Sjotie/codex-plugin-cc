@@ -3,12 +3,25 @@
 ## Unreleased (fork, Factory #5111)
 
 - On Linux the `SessionStart` hook seals the state lock of the session's working folder. The first Codex
-  command in a new folder now works inside Claude's sandbox (its own PID namespace), where it timed out
-  with "the seal needs state-lock seal --declare-cross-namespace". The hook uses the normal lock route,
-  waits at most about 0.5 s, does nothing on a sealed fence or in a nested PID namespace, and never fails
-  the start of a session: a problem goes to stderr. The rules of the lock are unchanged.
+  command in a new folder no longer times out inside Claude's sandbox (its own PID namespace) with "the
+  seal needs state-lock seal --declare-cross-namespace". It works there only when the plugin's state lies
+  outside Claude's plugins folder: in the normal place Claude Code mounts the state read-only and the
+  command ends with `EROFS`. The README ("Timed out waiting for state lock") says what to do. The hook uses the normal lock
+  route, waits at most about 0.5 s for the lock, does nothing on a sealed fence or in a nested PID
+  namespace, and never fails the start of a session: a problem goes to stderr. The rules of the lock are
+  unchanged.
+- A session start with this version, without any Codex command, now shuts out plugin versions sjotie.22
+  and older in that folder on Linux: they cannot pass the fence, so their state writes fail after about
+  10 s, and an old worker that still runs cannot store its result. Before, that began at the first state
+  change of a newer version. Let old jobs finish, or update, before you start a session there.
+- The hook gives `git rev-parse` at most 3 s to name the workspace root. After that it writes one line to
+  stderr, seals nothing and lets the session start; the next start tries again. Hook input without `cwd`
+  in a deleted working folder no longer ends the hook with exit 1. (Linux; the macOS admission route has
+  no such limit.)
 - The hook and `state.mjs` belong to the admission code, so on macOS a proof made with `--local-receipt`
-  lapses with this change and has to be made again. Released versions are not affected.
+  lapses with this change and has to be made again: run the command in the README, "A new Claude Code
+  version on macOS", once per Claude Code binary, in a clean checkout of the release that is installed.
+  Released versions are not affected.
 
 ## 1.0.7-sjotie.40 (fork, Factory #9416; 2026-12-22)
 

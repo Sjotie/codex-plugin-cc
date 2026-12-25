@@ -349,14 +349,16 @@ function clearSessionAdmission() {
 
 // Linux (#5111). Never fails the start of a session: the reason goes to stderr.
 // Not to stdout, which Claude adds to the model's context.
-function sealForSandbox(cwd) {
+function sealForSandbox(inputCwd) {
+  let cwd = inputCwd;
   let reason;
   try {
+    cwd ||= process.cwd(); // throws when the working folder was deleted
     reason = sealStateLockAtSessionStart(cwd);
   } catch (error) {
     reason = error instanceof Error ? error.message : String(error);
   }
-  if (reason) stderrf`Codex Companion: the state lock of ${cwd} was not sealed (${reason}); a first Codex command in a sandbox may time out on it.\n`;
+  if (reason) stderrf`Codex Companion: the state lock of ${cwd || "the working folder"} was not sealed (${reason}); a first Codex command in a sandbox may time out on it.\n`;
 }
 
 function handleSessionStart(input, started) {
@@ -393,7 +395,7 @@ function handleSessionStart(input, started) {
     appendEnvVar(STATE_LOCK_ADMISSION_ENV, JSON.stringify(published.envelope));
   }
   // After the exports: they do not depend on the seal.
-  sealForSandbox(input.cwd || process.cwd());
+  sealForSandbox(input.cwd);
 }
 
 async function handleSessionEnd(input) {
