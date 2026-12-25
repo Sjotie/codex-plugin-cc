@@ -16,7 +16,7 @@ import {
   sendBrokerShutdown,
   teardownBrokerSession
 } from "./lib/broker-lifecycle.mjs";
-import { loadState, beginSessionStateLockStart, completeSessionStateLockStart, activateFixedHookAdmission, completeFixedSessionEndAdmission, resolveStateFile, STATE_LOCK_ADMISSION_ENV, updateJobRecord } from "./lib/state.mjs";
+import { loadState, beginSessionStateLockStart, completeSessionStateLockStart, activateFixedHookAdmission, completeFixedSessionEndAdmission, resolveStateFile, sealStateLockAtSessionStart, STATE_LOCK_ADMISSION_ENV, updateJobRecord } from "./lib/state.mjs";
 import { TRANSCRIPT_PATH_ENV } from "./lib/claude-session-transfer.mjs";
 import { runningBinaryForReceipt, unprovenRunningVersionNotice } from "./lib/session-admission.mjs";
 import { resolveWorkspaceRoot } from "./lib/workspace.mjs";
@@ -347,6 +347,18 @@ function clearSessionAdmission() {
   }
 }
 
+// Linux (#5111). Never fails the start of a session: the reason goes to stderr.
+// Not to stdout, which Claude adds to the model's context.
+function sealForSandbox(cwd) {
+  let reason;
+  try {
+    reason = sealStateLockAtSessionStart(cwd);
+  } catch (error) {
+    reason = error instanceof Error ? error.message : String(error);
+  }
+  if (reason) stderrf`Codex Companion: the state lock of ${cwd} was not sealed (${reason}); a first Codex command in a sandbox may time out on it.\n`;
+}
+
 function handleSessionStart(input, started) {
   appendEnvVar(SESSION_ID_ENV, input.session_id);
   appendEnvVar(TRANSCRIPT_PATH_ENV, input.transcript_path);
@@ -380,6 +392,8 @@ function handleSessionStart(input, started) {
     appendEnvVar("CLAUDE_CODE_SESSION_ID", process.env.CLAUDE_CODE_SESSION_ID);
     appendEnvVar(STATE_LOCK_ADMISSION_ENV, JSON.stringify(published.envelope));
   }
+  // After the exports: they do not depend on the seal.
+  sealForSandbox(input.cwd || process.cwd());
 }
 
 async function handleSessionEnd(input) {

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased (fork, Factory #5111)
+
+- On Linux the `SessionStart` hook seals the state lock of the session's working folder. The first Codex
+  command in a new folder now works inside Claude's sandbox (its own PID namespace), where it timed out
+  with "the seal needs state-lock seal --declare-cross-namespace". The hook uses the normal lock route,
+  waits at most about 0.5 s, does nothing on a sealed fence or in a nested PID namespace, and never fails
+  the start of a session: a problem goes to stderr. The rules of the lock are unchanged.
+- The hook and `state.mjs` belong to the admission code, so on macOS a proof made with `--local-receipt`
+  lapses with this change and has to be made again. Released versions are not affected.
+
 ## 1.0.7-sjotie.40 (fork, Factory #9416; 2026-12-22)
 
 - A Claude Code version that this release does not list can be proven on the machine itself, without a
