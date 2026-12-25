@@ -63,6 +63,7 @@ function ensureStateDirAt(stateDir) {
   fs.mkdirSync(jobsDirAt(stateDir), { recursive: true });
 }
 
+/** @param {string} cwd @param {{ gitTimeoutMs?: number }} [options] */
 function resolveWorkspaceState(cwd, { gitTimeoutMs } = {}) {
   const workspaceRoot = resolveWorkspaceRoot(cwd, { timeoutMs: gitTimeoutMs });
   return { workspaceRoot, stateDir: resolveAdmissionStateDirForWorkspace(workspaceRoot) };

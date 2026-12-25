@@ -75,7 +75,11 @@ function buildBranchComparison(cwd, baseRef) {
   };
 }
 
-// timeoutMs: give up on git after this long (default: never), with code ETIMEDOUT.
+/**
+ * timeoutMs: give up on git after this long (default: never), with code ETIMEDOUT.
+ * @param {string} cwd
+ * @param {{ timeoutMs?: number }} [options]
+ */
 export function ensureGitRepository(cwd, { timeoutMs } = {}) {
   const result = git(cwd, ["rev-parse", "--show-toplevel"], { timeout: timeoutMs, killSignal: "SIGKILL" });
   const errorCode = result.error && "code" in result.error ? result.error.code : null;
