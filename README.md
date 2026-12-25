@@ -462,13 +462,29 @@ reviewed operator procedure; the automatic hook does not adopt legacy files or
 stop processes. The maintenance instructions below apply to Linux.
 
 **Linux:** the `SessionStart` hook seals the fence of the session's working
-folder, so the first Codex command also works inside Claude's sandbox, which has
-its own PID namespace and cannot seal. The hook runs outside the sandbox and
-takes the lock the same way as any other state change, but waits at most about
-half a second for another holder or an old plugin process. If it cannot seal, the
-session starts anyway and the hook writes the reason to stderr; the cases below
-say what to do. It covers only that folder: for another one (`--cwd`, or a
-worktree made during the session) make one state change outside the sandbox.
+folder, because Claude's sandbox has its own PID namespace and cannot seal. The
+hook runs outside the sandbox and takes the lock the same way as any other state
+change, but waits at most three seconds for `git rev-parse` to name the workspace
+root, and about half a second for another holder or an old plugin process. If it
+cannot seal, the session starts anyway and the hook writes the reason to stderr;
+the cases below say what to do. It covers only that folder: for another one
+(`--cwd`, or a worktree made during the session) make one state change outside
+the sandbox.
+
+**The seal alone is not enough when the state is in Claude's plugins folder,
+its normal place** (`~/.claude/plugins/data/<id>/state`, from
+`CLAUDE_PLUGIN_DATA`). Claude Code mounts that folder read-only in the sandbox,
+also when `sandbox.filesystem.allowWrite` names it (seen on 2.1.316 to 2.1.354),
+so every Codex command that writes state fails there with `EROFS` (in a new
+folder the last line can be `ENOENT … mkdir`, Node's name for the same). Only with the
+state outside that folder does the first Codex command also work inside the
+sandbox. In the normal place, run the command outside the sandbox:
+
+- let Claude run it again outside the sandbox and approve that request; or
+- add a pattern for the plugin's `codex-companion.mjs` command to
+  `sandbox.excludedCommands` in `~/.claude/settings.json`. An excluded command
+  has the same access as you, so keep the pattern narrow. See
+  [Claude's sandbox documentation](https://code.claude.com/docs/en/sandbox-setup).
 
 - **An old `state.lock` file** (left by plugin 1.0.7-sjotie.22 or older). It is
   never removed automatically. Stop or update the old plugin processes, check

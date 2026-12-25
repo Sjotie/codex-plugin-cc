@@ -27,6 +27,8 @@ const LOCK_RETRY_DELAY_MS = 50;
 const LOCK_TIMEOUT_MS = 10000;
 // Linux SessionStart: how long the hook waits for another holder or an old process.
 const SESSION_START_SEAL_WAIT_MS = 500;
+// And how long it waits for git to name the workspace root.
+const SESSION_START_GIT_TIMEOUT_MS = 3000;
 // Only the SessionStart route performs macOS process proof. Bash and workers
 // consume its bound certificate; the shared MACOS_SCAN_PROVEN stays false.
 const MACOS_SESSION_START_SCAN_PROVEN = true;
@@ -61,8 +63,8 @@ function ensureStateDirAt(stateDir) {
   fs.mkdirSync(jobsDirAt(stateDir), { recursive: true });
 }
 
-function resolveWorkspaceState(cwd) {
-  const workspaceRoot = resolveWorkspaceRoot(cwd);
+function resolveWorkspaceState(cwd, { gitTimeoutMs } = {}) {
+  const workspaceRoot = resolveWorkspaceRoot(cwd, { timeoutMs: gitTimeoutMs });
   return { workspaceRoot, stateDir: resolveAdmissionStateDirForWorkspace(workspaceRoot) };
 }
 
@@ -120,8 +122,8 @@ export function resolveLockPath(cwd) {
   return path.join(resolveStateDir(cwd), LOCK_NAME);
 }
 
-export function openStateLock(cwd) {
-  const { workspaceRoot, stateDir } = resolveWorkspaceState(cwd);
+export function openStateLock(cwd, options = {}) {
+  const { workspaceRoot, stateDir } = resolveWorkspaceState(cwd, options);
   return openConsumerLock(cwd, path.join(stateDir, LOCK_NAME), workspaceRoot);
 }
 
@@ -213,9 +215,10 @@ export function completeSessionStateLockStart(cwd, sessionId, input = {}, starte
 // would, and so waits for the same holders and old processes, only shorter.
 // Returns null when the fence is sealed, otherwise why it is not. Outside the
 // init PID namespace it leaves the folder alone: a scan there proves nothing.
+// A git that gives no answer in time throws: without the root there is no lock to seal.
 export function sealStateLockAtSessionStart(cwd) {
   if (process.platform !== "linux") return null;
-  const lock = openStateLock(cwd);
+  const lock = openStateLock(cwd, { gitTimeoutMs: SESSION_START_GIT_TIMEOUT_MS });
   if (lock.status().sealed) return null;
   const domain = domainVerdict();
   if (domain.verdict !== "initial") return `domain ${domain.verdict}: ${domain.reason}`;

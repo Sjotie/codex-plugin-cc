@@ -44,10 +44,10 @@ function folder(t, { repo = true } = {}) {
       return null;
     }
   };
-  const hook = (prefix = []) => new Promise((resolve, reject) => {
+  const hook = (prefix = [], { env = {}, input = { cwd: s.workspace } } = {}) => new Promise((resolve, reject) => {
     const [command, ...args] = [...prefix, process.execPath, SCAN_SCOPE, HOOK, "SessionStart"];
     const started = performance.now();
-    const child = spawn(command, args, { cwd: s.workspace, env: s.childEnv({ CLAUDE_ENV_FILE: envFile }) });
+    const child = spawn(command, args, { cwd: s.workspace, env: s.childEnv({ CLAUDE_ENV_FILE: envFile, ...env }) });
     if (prefix.length === 0) s.expose(child.pid); // hooks that start at once see each other, as on a real machine
     let stdout = "";
     let stderr = "";
@@ -55,7 +55,7 @@ function folder(t, { repo = true } = {}) {
     child.stderr.on("data", (chunk) => { stderr += chunk; });
     child.once("error", reject);
     child.once("close", (status) => resolve({ status, stdout, stderr, ms: performance.now() - started }));
-    child.stdin.end(JSON.stringify({ hook_event_name: "SessionStart", source: "startup", session_id: "s5111", cwd: s.workspace }));
+    child.stdin.end(JSON.stringify({ hook_event_name: "SessionStart", source: "startup", session_id: "s5111", ...input }));
   });
   const sandboxedSetup = () => {
     const [command, ...args] = [...NESTED, process.execPath, SCAN_SCOPE, COMPANION, "setup", "--enable-review-gate", "--json"];
@@ -181,6 +181,34 @@ test("#5111: an old state.lock file stays where it is", linux, async (t) => {
   fs.writeFileSync(f.fence, "999999999\n");
   notSealed(f, await f.hook(), /old lock/);
   assert.equal(fs.readFileSync(f.fence, "utf8"), "999999999\n");
+});
+
+test("#5111: hook input without cwd in a deleted working folder is logged and the session goes on", linux, async (t) => {
+  const f = folder(t);
+  const gone = path.join(f.root, "gone");
+  fs.mkdirSync(gone);
+  const inDeletedFolder = ["sh", "-c", 'cd "$1" && rmdir "$1" && shift && exec "$@"', "sh", gone];
+  notSealed(f, await f.hook(inDeletedFolder, { input: {} }), /ENOENT.*uv_cwd/);
+  assert.equal(fs.existsSync(gone), false);
+});
+
+test("#5111: a git that gives no answer in time does not hold up the start; the next hook seals", linux, async (t) => {
+  const f = folder(t);
+  const bin = path.join(f.root, "bin");
+  const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\nsleep 12\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
+  // From a subfolder: the seal must not land on that folder instead of the root.
+  const sub = path.join(f.workspace, "sub");
+  fs.mkdirSync(sub);
+  const run = await f.hook([], { env: { PATH: `${bin}:${process.env.PATH}` }, input: { cwd: sub } });
+  notSealed(f, run, /git rev-parse gave no answer within 3000 ms/);
+  assert.ok(run.ms < 10_000, `took ${run.ms} ms`);
+  assert.equal(fs.existsSync(f.pluginData), false, "no state folder for a root that is not known");
+  const next = await f.hook([], { input: { cwd: sub } });
+  sessionGoesOn(f, next);
+  assert.equal(next.stderr, "");
+  sealedFromInit(f);
 });
 
 // Another process that holds the authority, without touching the fence.
