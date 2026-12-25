@@ -461,6 +461,15 @@ Legacy-file recovery and rollback maintenance on macOS require a separately
 reviewed operator procedure; the automatic hook does not adopt legacy files or
 stop processes. The maintenance instructions below apply to Linux.
 
+**Linux:** the `SessionStart` hook seals the fence of the session's working
+folder, so the first Codex command also works inside Claude's sandbox, which has
+its own PID namespace and cannot seal. The hook runs outside the sandbox and
+takes the lock the same way as any other state change, but waits at most about
+half a second for another holder or an old plugin process. If it cannot seal, the
+session starts anyway and the hook writes the reason to stderr; the cases below
+say what to do. It covers only that folder: for another one (`--cwd`, or a
+worktree made during the session) make one state change outside the sandbox.
+
 - **An old `state.lock` file** (left by plugin 1.0.7-sjotie.22 or older). It is
   never removed automatically. Stop or update the old plugin processes, check
   with `state-lock drain-check` (exit 0 = drained), then move it aside with
@@ -474,7 +483,9 @@ stop processes. The maintenance instructions below apply to Linux.
   names (left by a crashed 1.0.7-sjotie.22 process). Removing it by hand is
   always safe.
 - **Unsealed fence, domain `nested` or `unknown`** (a sandbox with its own PID
-  namespace, or macOS before its landing proof). Check by hand that no old
+  namespace, or macOS before its landing proof). On Linux, start a session in
+  the folder, or make one state change there, outside the sandbox: that scans
+  and seals. When that is not possible, check by hand that no old
   plugin process runs in another namespace, then run `state-lock seal
   --declare-cross-namespace "<who, which namespaces, how drained>"`.
 - **`foreign`: the record was made in another procfs** (for example by the host

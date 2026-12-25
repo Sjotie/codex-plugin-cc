@@ -25,6 +25,8 @@ export const UNREPORTED_PROCESS_EXIT_MESSAGE = "Process exited without reporting
 const LOCK_NAME = "state.lock";
 const LOCK_RETRY_DELAY_MS = 50;
 const LOCK_TIMEOUT_MS = 10000;
+// Linux SessionStart: how long the hook waits for another holder or an old process.
+const SESSION_START_SEAL_WAIT_MS = 500;
 // Only the SessionStart route performs macOS process proof. Bash and workers
 // consume its bound certificate; the shared MACOS_SCAN_PROVEN stays false.
 const MACOS_SESSION_START_SCAN_PROVEN = true;
@@ -203,6 +205,27 @@ export function completeSessionStateLockStart(cwd, sessionId, input = {}, starte
     envelope: envelopeFor(locator, finished.capability),
     token: { capabilityId: finished.capability.id, attemptId, sessionId, root: locator.root, source: input.source }
   };
+}
+
+// Linux (#5111): the SessionStart hook runs outside Claude's sandbox, so it can
+// seal the fence that a first command inside the sandbox (its own PID
+// namespace) cannot. It takes the lock once, exactly as any state change there
+// would, and so waits for the same holders and old processes, only shorter.
+// Returns null when the fence is sealed, otherwise why it is not. Outside the
+// init PID namespace it leaves the folder alone: a scan there proves nothing.
+export function sealStateLockAtSessionStart(cwd) {
+  if (process.platform !== "linux") return null;
+  const lock = openStateLock(cwd);
+  if (lock.status().sealed) return null;
+  const domain = domainVerdict();
+  if (domain.verdict !== "initial") return `domain ${domain.verdict}: ${domain.reason}`;
+  try {
+    lock.release(lock.acquire({ deadlineMs: SESSION_START_SEAL_WAIT_MS }));
+  } catch (error) {
+    // A session that started at the same time may have sealed it meanwhile.
+    if (!lock.status().sealed) throw error;
+  }
+  return null;
 }
 
 // Recovery is deliberately limited to these two registered fixed hooks. They
