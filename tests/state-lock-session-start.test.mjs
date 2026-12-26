@@ -604,6 +604,29 @@ test("D: manual compact keeps C for the Bash envelope from before compact", opti
   assert.equal(f.classify(), "acquired");
 });
 
+test("D: compact from a subfolder keeps admission for the start folder", options, (t) => {
+  const f = prepared(t), before = f.readEnvelope();
+  assert.equal(spawnSync("git", ["init", "-q", f.workspace]).status, 0);
+  const cwd = path.join(f.workspace, "subfolder");
+  fs.mkdirSync(cwd);
+  const r = f.runHook({}, JSON.stringify(f.hookInput({ source: "compact", cwd })));
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(f.readEnvelope(), before);
+  assert.equal(f.consume({}, true, cwd).acquired, true);
+});
+
+for (const field of ["session_id", "transcript_path"]) {
+  test(`D: compact from a subfolder refuses a different ${field}`, options, (t) => {
+    const f = prepared(t);
+    const cwd = path.join(f.workspace, "subfolder");
+    fs.mkdirSync(cwd);
+    const changed = field === "session_id" ? "other-session" : path.join(f.root, "other.jsonl");
+    const r = f.runHook({}, JSON.stringify(f.hookInput({ source: "compact", cwd, [field]: changed })));
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.equal(f.consume().acquired, false);
+  });
+}
+
 test("D: compact refuses while its attempt is pending, then admits after its own receipt", options, async (t) => {
   // A Bash call keeps the envelope it had before compact (Claude caches it).
   const f = prepared(t), held = path.join(f.root, "held.env");

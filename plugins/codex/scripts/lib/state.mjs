@@ -180,8 +180,10 @@ export function beginSessionStateLockStart() {
 export function completeSessionStateLockStart(cwd, sessionId, input = {}, started = null) {
   if (process.platform !== "darwin") return null;
   validStartInput({ ...input, cwd, session_id: sessionId });
-  const stateDir = resolveStateDir(cwd);
   let locator = started?.locator ?? readSessionLocator(sessionId);
+  // Compact reports the current folder, but admission stays bound to the start folder.
+  if (input.source === "compact" && locator) cwd = locator.cwd;
+  const stateDir = resolveStateDir(cwd);
   if (!locator) locator = createSessionLocator(sessionId, path.join(stateDir, LOCK_NAME), input.transcript_path, cwd);
   let attemptId = started?.attemptId;
   if (!attemptId) {
