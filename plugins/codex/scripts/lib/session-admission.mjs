@@ -263,6 +263,12 @@ export function bindingCheck(locator) {
   };
 }
 
+// Compact records the current folder. Its merged context has no source of its
+// own, so use the preceding receipt's hook name, checked against the token below.
+function receiptCwdMatches(locator, cwd, hookName) {
+  return path.isAbsolute(cwd ?? "") && (hookName === "SessionStart:compact" || fs.realpathSync(cwd) === locator.cwd);
+}
+
 // expected = {capabilityId, attemptId, source}; source null accepts the
 // source the receipt names. Returns the token of exactly this attempt.
 export function readSessionReceipt(locator, expected) {
@@ -287,8 +293,8 @@ export function readSessionReceipt(locator, expected) {
     // Claude merges the context of every SessionStart hook into this one
     // record, so it holds one string per hook that gave context (#1916).
     if (a?.command !== SESSION_START_COMMAND && r?.type === "attachment" && typeof r.version === "string" && providerVersionProven(r.version) &&
-      r.sessionId === locator.sessionId && r.isSidechain === false && path.isAbsolute(r.cwd ?? "") &&
-      fs.realpathSync(r.cwd) === locator.cwd && a?.type === "hook_additional_context" &&
+      r.sessionId === locator.sessionId && r.isSidechain === false && a?.type === "hook_additional_context" &&
+      receiptCwdMatches(locator, r.cwd, latest?.attachment?.hookName) &&
       a.hookEvent === "SessionStart" && a.hookName === "SessionStart" &&
       Array.isArray(a.content) && a.content.length > 0 && a.content.every((item) => typeof item === "string") && typeof a.toolUseID === "string" &&
       !Object.hasOwn(a, "command") && !Object.hasOwn(a, "exitCode")) continue;
@@ -316,7 +322,7 @@ export function readSessionReceipt(locator, expected) {
   requireProvenVersion(latest.version);
   if (!completed) fail("latest provider receipt not proven");
   if (latest.sessionId !== locator.sessionId || latest.isSidechain !== false ||
-    !path.isAbsolute(latest.cwd ?? "") || fs.realpathSync(latest.cwd) !== locator.cwd) fail("latest provider receipt not proven");
+    !receiptCwdMatches(locator, latest.cwd, a.hookName)) fail("latest provider receipt not proven");
   if (!ours) {
     // A complete success of another attempt: this attempt has none yet.
     if (typeof token?.attemptId === "string" && HEX64.test(token.attemptId)) notYet("receipt of this attempt not recorded yet");

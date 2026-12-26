@@ -34,7 +34,7 @@ const cases=[
   ["outer-record-type-removed",transport,"wrong record type",'latest.type !== "attachment" || a?.type','a?.type'],
   ["command-check-removed",transport,"wrong command",['      if (typeof a.command === "string" && a.command.trim() !== "" && a.command !== SESSION_START_COMMAND) continue;',' || a.command !== SESSION_START_COMMAND)'],['',')']],
   ["receipt-session-check-removed",transport,"wrong session cannot",'latest.sessionId !== locator.sessionId || ',''],
-  ["receipt-cwd-check-removed",transport,"wrong cwd",'latest.isSidechain !== false ||\n    !path.isAbsolute(latest.cwd ?? "") || fs.realpathSync(latest.cwd) !== locator.cwd)','latest.isSidechain !== false)'],
+  ["receipt-cwd-check-removed",transport,"wrong cwd",'latest.isSidechain !== false ||\n    !receiptCwdMatches(locator, latest.cwd, a.hookName))','latest.isSidechain !== false)'],
   ["sidechain-check-removed",transport,"sidechain",'latest.isSidechain !== false ||\n    ',''],
   ["source-check-removed",transport,"wrong source",'a.hookName !== `SessionStart:${token.source}` || ',''],
   ["attempt-check-removed",transport,"old token",'const ours = typeof token?.attemptId === "string" && token.attemptId === expected?.attemptId;','const ours = typeof token?.attemptId === "string";'],
