@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased (fork, Factory #5111)
+## 1.0.7-sjotie.41 (fork, Factory #7292, #5111; 2026-12-26)
+
+- On macOS a compaction no longer blocks Codex state writes when the session has moved to a subfolder.
+  Claude records the current folder in the receipt of the compaction, and the plugin compared it with the
+  folder the session started in, so every later Codex command was refused until a resume or restart. The
+  `Stop` and `SessionEnd` hooks now also work from a subfolder, so the session's jobs end with it. Session,
+  transcript, state root, attempt and capability are still checked, and another repository is still refused.
 
 - On Linux the `SessionStart` hook seals the state lock of the session's working folder. The first Codex
   command in a new folder no longer times out inside Claude's sandbox (its own PID namespace) with "the
