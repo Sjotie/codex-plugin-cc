@@ -169,10 +169,10 @@ function fixture(t, repo = defaultRepo) {
     const r=spawnSync(process.execPath,["--import",preload,"--input-type=module","-e",code,workspace],{cwd:workspace,env:{...env,...extra},encoding:"utf8"});
     assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);
   };
-  const runFixed = (event, spec={}) => {
+  const runFixed = (event, spec={}, cwd=workspace) => {
     fs.writeFileSync(config, JSON.stringify({consumer:true,transcript,...spec}));
     const entry = event === "Stop" ? path.join(repo, "plugins/codex/scripts/stop-review-gate-hook.mjs") : hook;
-    return spawnSync(process.execPath,["--import",preload,entry,event],{cwd:workspace,env:{...env,...(spec.brokerWitness?{CODEX_COMPANION_APP_SERVER_ENDPOINT:`unix:${path.join(root,'broker.sock')}`}:{})},input:JSON.stringify(hookInput({hook_event_name:event})),encoding:"utf8"});
+    return spawnSync(process.execPath,["--import",preload,entry,event],{cwd,env:{...env,...(spec.brokerWitness?{CODEX_COMPANION_APP_SERVER_ENDPOINT:`unix:${path.join(root,'broker.sock')}`}:{})},input:JSON.stringify(hookInput({hook_event_name:event,cwd})),encoding:"utf8"});
   };
   const complete = (mode) => {
     fs.writeFileSync(config,JSON.stringify({consumer:true}));
@@ -609,10 +609,60 @@ test("D: compact from a subfolder keeps admission for the start folder", options
   assert.equal(spawnSync("git", ["init", "-q", f.workspace]).status, 0);
   const cwd = path.join(f.workspace, "subfolder");
   fs.mkdirSync(cwd);
-  const r = f.runHook({}, JSON.stringify(f.hookInput({ source: "compact", cwd })));
+  const r = f.runHook({}, JSON.stringify(f.hookInput({ source: "compact", cwd })), { record: { cwd } });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(f.readEnvelope(), before);
+  // Try the write directly so a refusal reports the provider receipt error.
+  const write = f.consume({}, "denied", cwd);
+  assert.equal(write.acquired, true, write.error?.message);
+  fs.appendFileSync(f.transcript, JSON.stringify({ ...mergedRecord(f), cwd }) + "\n");
   assert.equal(f.consume({}, true, cwd).acquired, true);
+  // A later compact checks this receipt again as its predecessor.
+  const next = f.runHook({}, JSON.stringify(f.hookInput({ source: "compact" })));
+  assert.equal(next.status, 0, next.stderr);
+});
+
+for (const field of ["sessionId", "root"]) {
+  test(`D: a compact receipt from a subfolder refuses a different token ${field}`, options, (t) => {
+    const f = prepared(t);
+    const cwd = path.join(f.workspace, "subfolder");
+    fs.mkdirSync(cwd);
+    const r = f.runHook({}, JSON.stringify(f.hookInput({ source: "compact", cwd })), { omit: true });
+    assert.equal(r.status, 0, r.stderr);
+    const output = JSON.parse(r.stdout);
+    output.codexStateLockAdmission[field] += "-changed";
+    f.appendReceipt({ ...r, stdout: JSON.stringify(output) }, { source: "compact", record: { cwd } });
+    assert.equal(f.consume().acquired, false);
+  });
+}
+
+test("D: a compact receipt still requires an absolute folder", options, (t) => {
+  const f = prepared(t);
+  const r = f.runHook({}, JSON.stringify(f.hookInput({ source: "compact" })), { record: { cwd: "relative" } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(f.consume().acquired, false);
+});
+
+test("D: moved context after startup cannot authorize a write", options, (t) => {
+  const f = prepared(t);
+  fs.appendFileSync(f.transcript, JSON.stringify({ ...mergedRecord(f), cwd: f.root }) + "\n");
+  assert.equal(f.consume().acquired, false);
+});
+
+test("D: fixed hooks accept a subfolder of the same workspace and SessionEnd cleans up", options, (t) => {
+  const f = prepared(t);
+  assert.equal(spawnSync("git", ["init", "-q", f.workspace]).status, 0);
+  const cwd = path.join(f.workspace, "subfolder");
+  fs.mkdirSync(cwd);
+  assert.equal(f.consume({}, "seed-job").acquired, true);
+  assert.equal(f.activate("SessionEnd", {}, f.hookInput({ cwd: f.root })).acquired, false);
+  const stop = f.activate("Stop", {}, f.hookInput({ cwd }));
+  assert.equal(stop.acquired, true, stop.error);
+  const end = f.runFixed("SessionEnd", {}, cwd);
+  assert.equal(end.status, 0, end.stderr);
+  const job = path.join(path.dirname(f.fence), "jobs/fixture-queued.json");
+  assert.equal(JSON.parse(fs.readFileSync(job)).status, "cancelled");
+  assert.equal(f.consume().acquired, false);
 });
 
 for (const field of ["session_id", "transcript_path"]) {
